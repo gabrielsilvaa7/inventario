@@ -565,24 +565,31 @@ async function exportarRecontagem(numeroRodada,button){
   finally{btnBusy(button,false);renderRecountExports();}
 }
 
-/** Comparação por quantidades, não pelo percentual de SKUs contados.
- * O backend usa a última rodada com lançamento de cada produto, sem repetir recontagens.
+/** Razão entre físico e SAP de todo o escopo filtrado.
+ * A API define a rodada válida de cada produto, sem acumular recontagens.
  */
 function paintStockAccuracy(data){
   const a=data||{},center=$('dashboardCenter').value,depot=$('dashboardDepot').value;
+  const codeFilter=$('filterCode').value.trim(),search=$('dashboardQuery').value.trim();
   $('stockAccuracyScope').textContent=center
     ?'Centro '+center+(depot?' · Depósito '+depot:' · Todos os depósitos')
+      +(codeFilter?' · Código '+codeFilter:'')+(search?' · Busca '+search:'')
     :'Selecione um centro';
-  const comparable=Number(a.produtos_comparados)||0,percent=Number(a.percentual);
-  const valid=comparable>0&&a.percentual!==null&&a.percentual!==undefined&&Number.isFinite(percent);
-  $('stockAccuracyPercent').textContent=valid?percent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
-  $('stockAccuracyState').textContent=!valid?'Sem contagens comparáveis'
-    :percent>100?'Acima do SAP'
-    :percent<100?'Abaixo do SAP':'Igual ao SAP';
-  drawGauge('stockAccuracy',valid?percent:0);
+  const percentual=Number(a.percentual),totalSap=Number(a.quantidade_sap),totalItens=Number(a.produtos_base);
+  const apiDesatualizada=a.percentual!==undefined&&a.produtos_base===undefined;
+  const valid=!apiDesatualizada&&totalItens>0&&totalSap>0&&a.percentual!==null
+    &&a.percentual!==undefined&&Number.isFinite(percentual);
+  $('stockAccuracyPercent').textContent=valid?percentual.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
+  $('stockAccuracyState').textContent=apiDesatualizada?'Atualize o Apps Script'
+    :!totalItens?'Nenhum produto no filtro'
+    :!(totalSap>0)?'SAP total não positivo'
+    :Number(a.produtos_apontados)===0?'Sem apontamentos'
+    :percentual>100?'Acima do SAP'
+    :percentual<100?'Abaixo do SAP':'Igual ao SAP';
+  drawGauge('stockAccuracy',valid?percentual:0);
   const warnings=[];
   if(a.unidades_mistas)warnings.push('UMs diferentes: total indicativo');
-  if(Number(a.sem_saldo_sap)>0)warnings.push('Itens sem saldo SAP desconsiderados');
+  if(Number(a.sem_saldo_sap)>0)warnings.push('Itens com SAP zero ou negativo incluídos no total');
   $('stockAccuracyWarning').textContent=warnings.join(' · ');
   $('stockAccuracyWarning').hidden=!warnings.length;
 }
@@ -754,7 +761,8 @@ function paintDashboard(data){state.dashboard=data;
   paintFollowup(data.acompanhamento);
 }
 function getFilter(){return Object.fromEntries([['codigo','filterCode'],['centro','filterCenter'],['deposito','filterDepot'],['rua','filterRua'],['zona','filterZona'],['posicao','filterPosicao'],['palete','filterPalete']].map(([k,id])=>[k,$(id).value.trim()]));}
-function followupOptions(){return {centro:$('dashboardCenter').value,deposito:$('dashboardDepot').value,termo:$('dashboardQuery').value.trim(),pagina:state.productPage};}
+function followupOptions(){return {centro:$('dashboardCenter').value,deposito:$('dashboardDepot').value,
+  termo:$('dashboardQuery').value.trim(),codigo:$('filterCode').value.trim(),pagina:state.productPage};}
 function followupLoading(active){
   $('followupLoading').hidden=!active;
   btnBusy($('searchFollowup'),active,'Filtrando…');

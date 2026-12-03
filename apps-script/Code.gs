@@ -440,7 +440,7 @@ function filtrarAcompanhamento(d){
   exigirSemLimpeza_();
   const u=auth_(d.token);requireSupervisor_(u);
   const inv=activeInventory_(),f=d.acompanhamento||{},centro=str_(f.centro),deposito=str_(f.deposito);
-  if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[])}};
+  if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[],[],f)}};
   // Consulta leve: 9 colunas, incluindo quantidade SAP para calcular acuracidade sem outra chamada.
   const sheet=sh_('BASE_ESTOQUE'),last=sheet.getLastRow();
   const rows=last>1?sheet.getRange(2,1,last-1,9).getValues():[];
@@ -451,7 +451,7 @@ function filtrarAcompanhamento(d){
   const resultados=resultadosAtivos_().filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
   const rodadas=table_('RODADAS').filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
   return {...acompanharProdutos_(itens,contagens,resultados,rodadas,f),
-    metricas:{...metricasProdutos_(itens,contagens,resultados),acuracidade:acuracidadeEstoque_(itens,contagens,rodadas)}};
+    metricas:{...metricasProdutos_(itens,contagens,resultados),acuracidade:acuracidadeEstoque_(itens,contagens,rodadas,resultados,f)}};
 }
 
 /** Sugestões por código ou descrição, limitadas a 12, sempre no setor/rodada permitidos. */
@@ -562,39 +562,72 @@ function metricasProdutos_(base,contagens,resultados){
   return {...progresso,batendo,divergentes,etiquetas:contarEtiquetas_(contagens)};
 }
 
-/** Quantidade física / SAP somente dos SKUs que já têm lançamento.
- * Soma endereços da última rodada efetivamente contada por Código + Centro + Depósito.
- * Não soma rodadas anteriores, não confunde cobertura com percentual de quantidades.
- * Sem quantidade SAP positiva, a divisão fica indefinida e o SKU é desconsiderado.
+/** Acuracidade de estoque = somatório físico / somatório SAP da seleção.
+ * Saldo SAP inclui TODOS os produtos do centro/depósito/código pesquisado.
+ * Produtos sem apontamento contribuem com zero físico; itens com SAP zero ainda
+ * contribuem com o apontamento (se o SAP total do escopo for positivo).
+ * Cada SKU usa apenas a última rodada à qual pertence. Quando uma recontagem
+ * é aberta, os alvos dessa rodada deixam de herdar o valor físico anterior.
  */
-function acuracidadeEstoque_(base,contagens,rodadas){
-  const numeroPorRodada=new Map(rodadas.map(r=>[str_(r.rodada_id),Number(r.numero)]));
-  const ultima=new Map();
-  for(const c of contagens){
-    const numero=numeroPorRodada.get(str_(c.rodada_id));
-    if(!Number.isFinite(numero)||numero<1)continue;
-    const chave=normalizeKey_(c.codigo,c.centro,c.deposito),anterior=ultima.get(chave);
-    const quantidade=Number(c.quantidade);
-    if(!Number.isFinite(quantidade))continue;
-    if(!anterior||numero>anterior.numero)ultima.set(chave,{numero,quantidade});
-    else if(numero===anterior.numero)anterior.quantidade+=quantidade;
+function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
+  const f=filtro||{},codigo=norm_(f.codigo),termo=norm_(f.termo).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const selecionados=base.filter(p=>(!codigo||norm_(p.codigo).includes(codigo))
+    &&(!termo||norm_(p.codigo).includes(termo)
+      ||norm_(p.descricao).normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(termo)));
+  const rodadasPorId=new Map(),ultimaPorSetor=new Map();
+  for(const r of rodadas){
+    const id=str_(r.rodada_id),n=Number(r.numero),setor=normalizeKey_('',r.centro,r.deposito);
+    if(!Number.isFinite(n)||n<1)continue;
+    rodadasPorId.set(id,n);
+    const anterior=ultimaPorSetor.get(setor);
+    if(!anterior||n>Number(anterior.numero))ultimaPorSetor.set(setor,r);
   }
-  let quantidadeSap=0,quantidadeContada=0,produtos=0,semSaldoSap=0;
+  // Determina quais produtos deverão ser contados na rodada ATUAL (2ª/3ª).
+  const alvosPorSetor=new Map();
+  for(const [setor,r] of ultimaPorSetor){
+    const codigos=new Set();
+    if(Number(r.numero)>1){
+      for(const x of resultados||[]){
+        if(str_(x.centro)!==str_(r.centro)||str_(x.deposito)!==str_(r.deposito)
+          ||Number(x.numero)!==Number(r.numero)-1)continue;
+        if(Math.abs(Number(x.diferenca))>0.0000001)codigos.add(str_(x.codigo));
+      }
+    }
+    alvosPorSetor.set(setor,codigos);
+  }
+  // Agrega diferentes endereços de um mesmo produto na mesma rodada.
+  const fisicoPorSku=new Map();
+  for(const c of contagens){
+    const n=rodadasPorId.get(str_(c.rodada_id)),q=Number(c.quantidade);
+    if(!n||!Number.isFinite(q))continue;
+    const chave=normalizeKey_(c.codigo,c.centro,c.deposito),item=fisicoPorSku.get(chave);
+    if(!item||n>item.numero)fisicoPorSku.set(chave,{numero:n,quantidade:q});
+    else if(n===item.numero)item.quantidade+=q;
+  }
+  let quantidadeSap=0,quantidadeContada=0,produtosApontados=0,semSaldoSap=0;
   const unidades=new Set();
-  for(const p of base){
-    const fisico=ultima.get(normalizeKey_(p.codigo,p.centro,p.deposito));
-    if(!fisico)continue;
+  for(const p of selecionados){
     const sap=Number(p.quantidade_sap);
-    if(!Number.isFinite(sap)||sap<=0){semSaldoSap++;continue;}
-    quantidadeSap+=sap;quantidadeContada+=fisico.quantidade;produtos++;
+    if(!Number.isFinite(sap))throw Error('Quantidade SAP inválida na base do inventário: '+str_(p.codigo));
+    quantidadeSap+=sap;
     unidades.add(norm_(p.um));
+    if(sap<=0)semSaldoSap++;
+    const chave=normalizeKey_(p.codigo,p.centro,p.deposito),fisico=fisicoPorSku.get(chave);
+    const setor=normalizeKey_('',p.centro,p.deposito),rodada=ultimaPorSetor.get(setor);
+    const deveRecontar=rodada&&Number(rodada.numero)>1
+      &&alvosPorSetor.get(setor)?.has(str_(p.codigo));
+    if(fisico&&(!deveRecontar||fisico.numero===Number(rodada.numero))){
+      quantidadeContada+=fisico.quantidade;
+      produtosApontados++;
+    }
   }
   return {
-    percentual:produtos&&quantidadeSap>0?Math.round(quantidadeContada/quantidadeSap*1000)/10:null,
+    percentual:selecionados.length&&quantidadeSap>0
+      ?Math.round(quantidadeContada/quantidadeSap*1000)/10:null,
     quantidade_sap:Math.round(quantidadeSap*1000)/1000,
     quantidade_contada:Math.round(quantidadeContada*1000)/1000,
-    produtos_comparados:produtos,sem_saldo_sap:semSaldoSap,
-    unidades_mistas:unidades.size>1
+    produtos_base:selecionados.length,produtos_apontados:produtosApontados,
+    sem_saldo_sap:semSaldoSap,unidades_mistas:unidades.size>1
   };
 }
 
@@ -843,7 +876,8 @@ function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireSupervisor_
   const resultadosSetor=results.filter(x=>str_(x.centro)===centroEscopo&&(!depositoEscopo||str_(x.deposito)===depositoEscopo));
   const rodadasSetor=rounds.filter(x=>str_(x.centro)===centroEscopo&&(!depositoEscopo||str_(x.deposito)===depositoEscopo));
   const metricas={...metricasProdutos_(baseSetor,contagensSetor,resultadosSetor),
-    acuracidade:acuracidadeEstoque_(baseSetor,contagensSetor,rodadasSetor)};
+    acuracidade:acuracidadeEstoque_(baseSetor,contagensSetor,rodadasSetor,resultadosSetor,
+      {termo:d&&d.acompanhamento&&d.acompanhamento.termo,codigo:d&&d.acompanhamento&&d.acompanhamento.codigo||d&&d.filtro&&d.filtro.codigo})};
   return {usuario:u,inventario:{id:inv.inventario_id,nome:'Inventário Geral'},modo:modoOperacao_(),
     resumo:{total_skus:base.length,total_lancamentos:counts.length},
     progresso_geral:metricas,metricas,

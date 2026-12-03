@@ -127,15 +127,17 @@ const quickBefore=env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025'
 assert.equal(quickBefore.total,3);
 assert.equal(quickBefore.total_filtrado,1);
 assert.equal(quickBefore.itens[0].codigo,'2000');
-// Acuracidade: última rodada por SKU/deposito; inclui múltiplos endereços e exclui estoque SAP zero.
+// Acuracidade soma todo o SAP do escopo, inclui quantidade zero e substitui rodadas.
 const accBase=[
-  {codigo:'A',centro:'1025',deposito:'1',quantidade_sap:100,um:'UN'},
-  {codigo:'B',centro:'1025',deposito:'1',quantidade_sap:50,um:'UN'},
-  {codigo:'A',centro:'1025',deposito:'2',quantidade_sap:100,um:'UN'},
-  {codigo:'Z',centro:'1025',deposito:'1',quantidade_sap:0,um:'UN'}
+  {codigo:'A',descricao:'Produto A',centro:'1025',deposito:'1',quantidade_sap:100,um:'UN'},
+  {codigo:'B',descricao:'Produto B',centro:'1025',deposito:'1',quantidade_sap:50,um:'UN'},
+  {codigo:'A',descricao:'Produto A',centro:'1025',deposito:'2',quantidade_sap:100,um:'UN'},
+  {codigo:'Z',descricao:'Produto Z',centro:'1025',deposito:'1',quantidade_sap:0,um:'UN'}
 ];
 const accRounds=[
-  {rodada_id:'acc-r1',numero:1},{rodada_id:'acc-r2',numero:2},{rodada_id:'acc-dep2',numero:1}
+  {rodada_id:'acc-r1',numero:1,centro:'1025',deposito:'1'},
+  {rodada_id:'acc-r2',numero:2,centro:'1025',deposito:'1'},
+  {rodada_id:'acc-dep2',numero:1,centro:'1025',deposito:'2'}
 ];
 const accCounts=[
   {codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:40},
@@ -143,19 +145,47 @@ const accCounts=[
   {codigo:'A',centro:'1025',deposito:'2',rodada_id:'acc-dep2',quantidade:110},
   {codigo:'Z',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:7}
 ];
-const accCentro=env.acuracidadeEstoque_(accBase,accCounts,accRounds);
-assert.equal(accCentro.percentual,100,'Centro: (90+110)/(100+100)');
-assert.equal(accCentro.produtos_comparados,2,'SKU sem contagem não entra no denominador');
-assert.equal(accCentro.sem_saldo_sap,1,'SKU com saldo SAP zero excluído');
+const accCentro=env.acuracidadeEstoque_(accBase,accCounts,accRounds,[]);
+assert.equal(accCentro.percentual,82.8,'Centro: (90+110+7)/(100+50+100+0)');
+assert.equal(accCentro.quantidade_sap,250);
+assert.equal(accCentro.quantidade_contada,207);
+assert.equal(accCentro.produtos_base,4);
+assert.equal(accCentro.produtos_apontados,3);
+assert.equal(accCentro.sem_saldo_sap,1,'Produto SAP zero contribui ao físico');
 const accDeposito=accBase.filter(x=>x.deposito==='1');
-assert.equal(env.acuracidadeEstoque_(accDeposito,accCounts,accRounds).percentual,90,'Depósito: 90/100');
-assert.equal(env.acuracidadeEstoque_(accBase,[],accRounds).percentual,null,'Sem contagens');
+assert.equal(env.acuracidadeEstoque_(accDeposito,accCounts,accRounds,[]).percentual,64.7,'Depósito: 97/150');
+assert.equal(env.acuracidadeEstoque_(accBase,[],accRounds,[]).percentual,0,'Sem apontamentos = 0%');
+assert.equal(env.acuracidadeEstoque_([],accCounts,accRounds,[]).percentual,null,'Sem produtos');
+assert.equal(env.acuracidadeEstoque_(accBase,accCounts,accRounds,[],{codigo:'A'}).percentual,100,'Filtro código nos 2 depósitos');
+assert.equal(env.acuracidadeEstoque_(accBase,accCounts,accRounds,[],{codigo:'A',termo:'produto a'}).percentual,100,'Busca por descrição');
+assert.equal(env.acuracidadeEstoque_(accBase,accCounts,accRounds,[],{codigo:'INEXISTENTE'}).percentual,null);
+assert.equal(env.acuracidadeEstoque_(accBase,accCounts,accRounds,[],{termo:'produto b'}).percentual,0);
+const accDiff1=[{codigo:'A',centro:'1025',deposito:'1',numero:1,diferenca:-10}];
+assert.equal(env.acuracidadeEstoque_(accBase,accCounts,accRounds,accDiff1).percentual,46.8,
+  '2ª rodada aberta sem apontamento: A contribui zero, não 90');
+const accConferido=accCounts.concat({codigo:'B',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:50});
+assert.equal(env.acuracidadeEstoque_(accBase,accConferido,accRounds,accDiff1).percentual,66.8,
+  'SKU B já conferido mantém a quantidade da 1ª enquanto SKU A aguarda 2ª');
+const accParciais=accCounts.concat(
+  {codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r2',quantidade:30},
+  {codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r2',quantidade:50});
+assert.equal(env.acuracidadeEstoque_(accBase,accParciais,accRounds,accDiff1).percentual,78.8,
+  'Lançamentos parciais da mesma rodada são somados sem duplicar a 1ª');
 const accRecontagem=accCounts.concat({codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r2',quantidade:80});
-assert.equal(env.acuracidadeEstoque_(accDeposito,accRecontagem,accRounds).percentual,80,'Recontagem substitui a primeira');
-assert.equal(env.acuracidadeEstoque_(accBase,accRecontagem,accRounds).percentual,95,'Centro consolida recontagem e outro depósito');
+assert.equal(env.acuracidadeEstoque_(accDeposito,accRecontagem,accRounds,accDiff1).percentual,58,'Depósito 2ª: 87/150');
+assert.equal(env.acuracidadeEstoque_(accBase,accRecontagem,accRounds,accDiff1).percentual,78.8,'Centro 2ª: 197/250');
+const accRounds3=accRounds.concat({rodada_id:'acc-r3',numero:3,centro:'1025',deposito:'1'});
+const accDiff2=accDiff1.concat({codigo:'A',centro:'1025',deposito:'1',numero:2,diferenca:-20});
+assert.equal(env.acuracidadeEstoque_(accBase,accRecontagem,accRounds3,accDiff2).percentual,46.8,
+  '3ª rodada aberta sem apontamento: 2ª não conta');
+const accThird=accRecontagem.concat({codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r3',quantidade:75});
+assert.equal(env.acuracidadeEstoque_(accBase,accThird,accRounds3,accDiff2).percentual,76.8,
+  '3ª rodada substitui 2ª e 1ª');
 const accComKg=accBase.concat({codigo:'KG1',centro:'1025',deposito:'1',quantidade_sap:5,um:'KG'});
 const accKgCounts=accRecontagem.concat({codigo:'KG1',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:5});
-assert.equal(env.acuracidadeEstoque_(accComKg,accKgCounts,accRounds).unidades_mistas,true,'Aviso para UMs diferentes');
+assert.equal(env.acuracidadeEstoque_(accComKg,accKgCounts,accRounds,accDiff1).unidades_mistas,true);
+assert.equal(env.acuracidadeEstoque_([{codigo:'Z',centro:'1025',deposito:'1',quantidade_sap:0,um:'UN'}],
+  accCounts,accRounds,[]).percentual,null,'SAP total zero: sem divisão');
 // As sugestões são privadas, limitadas ao centro/deposito/rodada e pesquisáveis por descrição.
 fail(()=>env.sugerirProdutos({token:'invalido',centro:'1025',deposito:'1',termo:'prod'}),/Sessão/);
 assert.equal(env.sugerirProdutos({token:a,centro:'1025',deposito:'1',termo:'prod'}).itens.length,3);
@@ -168,8 +198,8 @@ assert.equal(env.painel({token}).progresso_geral.total,4);
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.total,1);
 assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.total,1);
 assert.equal(env.painel({token}).progresso_geral.contados,0);
-assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,null);
-assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,null);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,0);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,0);
 fail(()=>env.exportarListaRecontagem({token,centro:'1025',deposito:'1',numero:2}),/encerrada/);
 fail(()=>env.exportarListaRecontagem({token,centro:'1025',deposito:'1',numero:4}),/2ª ou 3ª/);
 fail(()=>env.exportarListaRecontagem({token:a,centro:'1025',deposito:'1',numero:2}),/supervisor/);
@@ -199,8 +229,8 @@ fail(()=>count(a,'1000',8,l1,'1',undefined,{primeiro_conferente:'X'}),/Conferent
 fail(()=>count(a,'1000',8,l1,'1',undefined,{segundo_conferente:'Maria Silva'}),/distintos/);
 const uuid=crypto.randomUUID();count(a,'1000',8,l1,'1',uuid);assert.equal(count(a,'1000',8,l1,'1',uuid).duplicado,true);
 assert.equal(env.table_('CONTAGENS')[0].posicao,'A01001');
-assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,80);
-assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,80);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,65.3);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,65.3);
 assert.equal(env.table_('CONTAGENS')[0].rua,3);
 assert.equal(env.table_('CONTAGENS')[0].palete,4);
 assert.equal(env.table_('AUDITORIA').filter(x=>x.acao==='CONTAGEM_REGISTRADA')[0].detalhes.includes('"um":"UN"'),true,'UM validada também aparece na auditoria');
@@ -224,11 +254,15 @@ const quickScoped=env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025'
 assert.equal(quickScoped.metricas.total,3,'Cards não mudam com o termo do filtro da lista');
 assert.equal(quickScoped.metricas.contados,2);
 assert.equal(quickScoped.metricas.percentual,66.7);
-assert.equal(quickScoped.metricas.acuracidade.produtos_comparados,2);
-assert.equal(quickScoped.metricas.acuracidade.unidades_mistas,true);
-assert.equal(quickScoped.metricas.acuracidade.percentual,91.1);
-assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,91.1);
-assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.acuracidade.percentual,null);
+assert.equal(quickScoped.metricas.acuracidade.produtos_base,1);
+assert.equal(quickScoped.metricas.acuracidade.produtos_apontados,1);
+assert.equal(quickScoped.metricas.acuracidade.unidades_mistas,false);
+assert.equal(quickScoped.metricas.acuracidade.percentual,100,'Busca 2000: 1,25/1,25');
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,83.7);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.acuracidade.percentual,0);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1',termo:'1000'}}).metricas.acuracidade.percentual,90);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1',codigo:'1000'}}).metricas.acuracidade.percentual,90);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1',codigo:'NENHUM'}}).metricas.acuracidade.percentual,null);
 assert.equal(quickScoped.total_filtrado,1);
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.contados,0);
 assert.equal(env.previsualizarAtualizacaoSAP({token}).pode_atualizar,false);
@@ -399,6 +433,7 @@ assert.equal(finalizedStats.metricas.contados,3);
 assert.equal(finalizedStats.metricas.batendo,2);
 assert.equal(finalizedStats.metricas.divergentes,1);
 assert.equal(finalizedStats.metricas.acuracidade.quantidade_contada,11.25,'Não soma rodadas diferentes');
+assert.equal(finalizedStats.metricas.acuracidade.quantidade_sap,12.25,'SAP integral do depósito');
 assert.equal(finalizedStats.metricas.acuracidade.percentual,91.8);
 assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,91.8);
 assert.equal(finalizedStats.setores.find(x=>x.deposito==='1').divergentes_na_rodada,1);
