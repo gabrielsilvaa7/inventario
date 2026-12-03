@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const state={bridgeWindow:null,bridgeOrigin:'',channel:'',ready:false,pending:new Map(),token:sessionStorage.getItem('inventario_session')||'',usuario:null,context:null,product:null,dashboard:null,requestId:null,tab:'contagem',productPage:1,suggestionSequence:0,suggestionTimer:null,suggestions:[],suggestionActive:-1,catalogCache:new Map(),catalogPending:new Map(),catalogUnsupported:false,catalogSignature:'',dashboardLoading:false,dashboardQueued:'',followupSeq:0,followupTimer:null,sapBusy:false,sapPreview:null,counterPermissions:[],counterPermissionsLoading:false,supervisionCenter:'',unidadesMedida:[]};
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(Number(v)||0);
-const rotuloPerfil_=perfil=>({CONTADOR:'Apontador',APONTADOR:'Apontador',SUPERVISOR:'Supervisor',ADMIN:'Administrador'}[String(perfil)]||String(perfil));
+const rotuloPerfil_=perfil=>({CONTADOR:'Apontador',APONTADOR:'Apontador',SUPERVISOR:'Supervisor',ADMIN:'Administrador',ESPECTADOR:'Espectador'}[String(perfil)]||String(perfil));
 const random=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
 function toast(msg,type=''){const t=$('toast');t.textContent=msg;t.className='toast '+type;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,6000);}
 function show(page){for(const id of ['connecting','loginPage','appPage'])$(id).hidden=id!==page;}
@@ -50,18 +50,36 @@ function initBridge(){const url=window.INVENTARIO_CONFIG&&window.INVENTARIO_CONF
   setTimeout(()=>{if(!state.ready){$('connectingMessage').textContent='Não foi possível carregar o Apps Script. Confirme a implantação, a permissão "Qualquer pessoa", WEB_ORIGIN e o URL /exec. Verifique também bloqueios de iframe/cookies do navegador.';}},25000);
 }
 async function enterApp(){
-  show('appPage');$('accountLabel').textContent=state.usuario.nome+' · '+rotuloPerfil_(state.usuario.perfil);
-  applyRole();await refreshContext();
+  $('accountLabel').textContent=state.usuario.nome+' · '+rotuloPerfil_(state.usuario.perfil);
+  applyRole();
+  const tab=canAccessTab(state.tab)?state.tab:(canCount()?'contagem':'painel');
+  switchTab(tab,false);
+  show('appPage');await refreshContext();
   // Dashboard volumoso é carregado somente quando solicitado; login/contagem ficam mais rápidos.
   if(state.usuario.perfil==='ADMIN')await Promise.all([refreshUsers(),refreshEnvironment()]);
-  if((state.tab==='painel'||state.tab==='supervisao')&&canSupervise())await refreshDashboard();
+  if((state.tab==='painel'||state.tab==='supervisao')&&canViewDashboard())await refreshDashboard();
+  if(state.tab==='supervisao')refreshCounterPermissions();
 }
-function canSupervise(){return state.usuario&&['ADMIN','SUPERVISOR'].includes(state.usuario.perfil);}
-function applyRole(){document.querySelectorAll('.supervisor-only').forEach(n=>n.classList.toggle('hidden-role',!canSupervise()));document.querySelectorAll('.admin-only').forEach(n=>n.classList.toggle('hidden-role',state.usuario.perfil!=='ADMIN'));}
-function switchTab(tab){if((tab==='painel'||tab==='supervisao')&&!canSupervise())return;if(tab==='usuarios'&&state.usuario?.perfil!=='ADMIN')return;state.tab=tab;
+function canSupervise(){return !!state.usuario&&['ADMIN','SUPERVISOR'].includes(state.usuario.perfil);}
+function canViewDashboard(){return canSupervise()||state.usuario?.perfil==='ESPECTADOR';}
+function canCount(){return !!state.usuario&&['ADMIN','SUPERVISOR','APONTADOR','CONTADOR'].includes(state.usuario.perfil);}
+function canAccessTab(tab){
+  if(tab==='contagem')return canCount();
+  if(tab==='painel')return canViewDashboard();
+  if(tab==='supervisao')return canSupervise();
+  if(tab==='usuarios')return state.usuario?.perfil==='ADMIN';
+  return false;
+}
+function applyRole(){
+  document.querySelectorAll('.supervisor-only').forEach(n=>n.classList.toggle('hidden-role',!canSupervise()));
+  document.querySelectorAll('.dashboard-only').forEach(n=>n.classList.toggle('hidden-role',!canViewDashboard()));
+  document.querySelectorAll('.counting-only').forEach(n=>n.classList.toggle('hidden-role',!canCount()));
+  document.querySelectorAll('.admin-only').forEach(n=>n.classList.toggle('hidden-role',state.usuario?.perfil!=='ADMIN'));
+}
+function switchTab(tab,load=true){if(!canAccessTab(tab))return;state.tab=tab;
   document.querySelectorAll('.tab').forEach(n=>n.classList.toggle('active',n.dataset.tab===tab));document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id==='tab-'+tab));
-  if((tab==='painel'||tab==='supervisao')&&!state.dashboard)refreshDashboard();
-  if(tab==='supervisao')refreshCounterPermissions();}
+  if(load&&(tab==='painel'||tab==='supervisao')&&!state.dashboard)refreshDashboard();
+  if(load&&tab==='supervisao')refreshCounterPermissions();}
 async function refreshContext(){
   const next=await api('carregarContexto');
   const signature=JSON.stringify([next.inventario?.id,(next.setores||[]).map(x=>[x.centro,x.deposito,x.rodada_id,x.status])]);
@@ -72,7 +90,7 @@ async function refreshContext(){
   const prev=$('sectorSelect').value;$('sectorSelect').innerHTML='<option value="">Selecione centro e depósito...</option>'+state.context.setores.map(x=>`<option value="${safe(x.centro+'|'+x.deposito)}">Centro ${safe(x.centro)} · Depósito ${safe(x.deposito||'Não informado')}</option>`).join('');
   if([...$('sectorSelect').options].some(x=>x.value===prev))$('sectorSelect').value=prev;
   renderDashboardSectorOptions();
-  if($('sectorSelect').value)preloadCatalog();
+  if(canCount()&&$('sectorSelect').value)preloadCatalog();
 }
 function renderModeBadge(mode){
   const badge=$('modeBadge');badge.textContent='Modo: '+(mode==='OFICIAL'?'OFICIAL':'TESTE');
@@ -245,7 +263,7 @@ function selecionarCentroSupervisao(centro){
   if(!centrosDisponiveis().includes(centro))return;
   state.supervisionCenter=centro;
   renderSupervisionCenterButtons();
-  if(state.dashboard)pintarTabelaSupervisao(state.dashboard);
+  if(state.dashboard&&canSupervise())pintarTabelaSupervisao(state.dashboard);
   else refreshDashboard();
 }
 function hideSuggestions(){
@@ -270,6 +288,7 @@ function scopeCatalog(){
   return {key:[state.context.inventario?.id,state.usuario?.usuario,centro,deposito,round?.rodada_id].join('|'),selection,centro,deposito};
 }
 function preloadCatalog(){
+  if(!canCount())return;
   const scope=scopeCatalog();if(!scope||state.catalogUnsupported)return Promise.resolve(null);
   if(state.catalogCache.has(scope.key))return Promise.resolve(state.catalogCache.get(scope.key));
   if(state.catalogPending.has(scope.key))return state.catalogPending.get(scope.key);
@@ -511,6 +530,7 @@ function paintGauge(progresso){
 }
 
 function renderRecountExports(){
+  if(!canSupervise()){$('recountExportPanel').hidden=true;for(const id of ['exportRound2','exportRound3']){$(id).hidden=true;$(id).disabled=true;}return;}
   const center=$('dashboardCenter').value,depot=$('dashboardDepot').value;
   const sector=depot?state.dashboard?.setores?.find(x=>String(x.centro)===center&&String(x.deposito)===depot):null;
   // Somente a recontagem da etapa atual/seguinte fica visível (nunca ambas).
@@ -763,7 +783,7 @@ function paintDashboard(data){state.dashboard=data;
   paintScopedIndicators(data.metricas);renderRecountExports();
   $('locationCount').textContent=num(data.total_enderecos_filtrados)+' endereços'+(Number(data.total_enderecos_filtrados)>400?' · exibindo 400':'');
   $('locationsBody').innerHTML=data.enderecos.length?data.enderecos.map(x=>`<tr><td><strong>${safe(x.codigo)}</strong></td><td class="locator-description">${safe(x.descricao)}</td><td class="locator-quantity-cell"><strong class="locator-quantity-value">${num(x.quantidade)}</strong></td><td>${safe(x.centro)}</td><td>${safe(x.deposito)}</td><td>${safe(x.rua)}</td><td>${safe(x.zona)}</td><td>${safe(x.posicao)}</td><td>${safe(x.palete)}</td><td>${safe(x.rodada)}</td></tr>`).join(''):'<tr><td colspan="10" class="empty">Nenhum material encontrado nos filtros escolhidos.</td></tr>';
-  pintarTabelaSupervisao(data);
+  if(canSupervise())pintarTabelaSupervisao(data);
   paintFollowup(data.acompanhamento);
 }
 function getFilter(){return Object.fromEntries([['codigo','filterCode'],['centro','filterCenter'],['deposito','filterDepot'],['rua','filterRua'],['zona','filterZona'],['posicao','filterPosicao'],['palete','filterPalete']].map(([k,id])=>[k,$(id).value.trim()]));}
@@ -780,7 +800,7 @@ function followupLoading(active){
   document.querySelectorAll('.dashboard-gauges .gauge-panel').forEach(panel=>panel.setAttribute('aria-busy',String(active)));
 }
 async function refreshFollowup(){
-  if(!canSupervise())return;
+  if(!canViewDashboard())return;
   if(state.dashboardLoading){state.dashboardQueued='Atualizando dashboard…';return;}
   if(!state.dashboard){return refreshDashboard();}
   const seq=++state.followupSeq;
@@ -809,7 +829,7 @@ function queueFollowup(){
   state.followupTimer=setTimeout(()=>{state.followupTimer=null;refreshFollowup();},110);
 }
 async function refreshDashboard(reason){
-  if(!canSupervise())return;
+  if(!canViewDashboard())return;
   reason=typeof reason==='string'?reason:'Atualizando dashboard…';
   if(state.dashboardLoading){state.dashboardQueued=reason;return;}
   state.dashboardLoading=true;
@@ -944,7 +964,7 @@ async function changeCounterPermission(event){
   }catch(err){checkbox.checked=!permitido;toast('Permissão: '+err.message,'error');}
   finally{checkbox.disabled=false;row?.classList.remove('permission-saving');}
 }
-async function logout(){try{await api('sair');}catch{}state.token='';state.usuario=null;state.product=null;state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.unidadesMedida=[];renderUnidadesMedida();state.dashboard=null;sessionStorage.removeItem('inventario_session');show('loginPage');$('loginForm').reset();}
+async function logout(){try{await api('sair');}catch{}state.token='';state.usuario=null;state.product=null;state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.unidadesMedida=[];renderUnidadesMedida();state.dashboard=null;state.tab='contagem';sessionStorage.removeItem('inventario_session');show('loginPage');$('loginForm').reset();}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('loginButton');btnBusy(button,true,'Autenticando...');try{
   const res=await bridgeCall('entrar',{usuario:$('loginUser').value.trim(),senha:$('loginPass').value});state.token=res.token;state.usuario=res.usuario;
   sessionStorage.setItem('inventario_session',res.token);$('loginPass').value='';await enterApp();toast('Bem-vindo(a), '+res.usuario.nome+'!','success');
