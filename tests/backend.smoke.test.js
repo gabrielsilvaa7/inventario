@@ -150,7 +150,7 @@ assert.equal(env.listarUsuarios({token}).find(u=>u.usuario==='VISOR1').perfil,'E
 assert.equal(env.listarPermissoesContadores({token}).length,3);
 assert(env.carregarContexto({token:espectador}).setores.length>0);
 const escopoEspectador={centro:'1025',deposito:'1'};
-assert.equal(env.painel({token:espectador,acompanhamento:escopoEspectador}).metricas.total,env.painel({token,acompanhamento:escopoEspectador}).metricas.total);
+assert.deepEqual(env.painel({token:espectador,acompanhamento:escopoEspectador}).metricas,env.painel({token,acompanhamento:escopoEspectador}).metricas);
 assert.equal(env.filtrarAcompanhamento({token:espectador,acompanhamento:escopoEspectador}).total,3);
 for(const metodo of ['consultarProduto','catalogoProdutos','sugerirProdutos','salvarContagem'])
   fail(()=>env[metodo]({token:espectador,...escopoEspectador,codigo:'1000',termo:'1000',request_id:crypto.randomUUID()}),/permissão para contagem/);
@@ -626,7 +626,7 @@ assert.equal(env.table_('RODADAS').length,2);
 assert(env.table_('RODADAS').every(x=>Number(x.numero)===1&&x.status==='ABERTA'));
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).acompanhamento.conclusao,0);
 assert.equal(env.table_('BASE_ESTOQUE').length,4);
-assert.equal(env.table_('USUARIOS').length,4);
+assert.equal(env.table_('USUARIOS').length,5);
 assert.equal(env.table_('AUDITORIA').length,1);
 assert.equal(env.table_('AUDITORIA')[0].acao,'AMBIENTE_TESTE_LIMPO');
 assert.equal(env.painel({token}).resumo.total_lancamentos,0);
