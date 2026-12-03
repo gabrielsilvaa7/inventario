@@ -488,18 +488,22 @@ function gaugeArc(start,end){
   const a=gaugePoint(start),b=gaugePoint(end);
   return 'M '+a.x.toFixed(2)+' '+a.y.toFixed(2)+' A 95 95 0 0 1 '+b.x.toFixed(2)+' '+b.y.toFixed(2);
 }
+function drawGauge(prefix,percentual){
+  // Ponteiro e faixas compartilham a mesma escala visual de 0 a 100%.
+  const pct=Math.max(0,Math.min(100,Number(percentual)||0));
+  for(const zone of [{name:'Low',start:0,end:35},{name:'Mid',start:35,end:65},{name:'High',start:65,end:100}]){
+    $(prefix+'Zone'+zone.name).setAttribute('d',gaugeArc(zone.start,Math.min(pct,zone.end)));
+  }
+  const tip=gaugePoint(pct,75);
+  $(prefix+'Needle').setAttribute('x2',tip.x.toFixed(2));
+  $(prefix+'Needle').setAttribute('y2',tip.y.toFixed(2));
+}
 function paintGauge(progresso){
   const data=progresso||{total:0,contados:0,percentual:0};
   const pct=Math.max(0,Math.min(100,Number(data.percentual)||0));
   $('gaugePercent').textContent=pct.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
   $('gaugeFraction').textContent=num(data.contados)+' / '+num(data.total)+' produtos';
-  // Cada segmento começa onde o anterior termina: não há arredondamento da ponta direita em 0%.
-  for(const zone of [{id:'gaugeZoneLow',start:0,end:35},{id:'gaugeZoneMid',start:35,end:65},{id:'gaugeZoneHigh',start:65,end:100}]){
-    $(''+zone.id).setAttribute('d',gaugeArc(zone.start,Math.min(pct,zone.end)));
-  }
-  const tip=gaugePoint(pct,75);
-  $('gaugeNeedle').setAttribute('x2',tip.x.toFixed(2));
-  $('gaugeNeedle').setAttribute('y2',tip.y.toFixed(2));
+  drawGauge('gauge',pct);
 }
 
 function renderRecountExports(){
@@ -567,23 +571,14 @@ function paintStockAccuracy(data){
     :'Selecione um centro';
   const comparable=Number(a.produtos_comparados)||0,percent=Number(a.percentual);
   const valid=comparable>0&&a.percentual!==null&&a.percentual!==undefined&&Number.isFinite(percent);
-  const counted=valid?Number(a.quantidade_contada)||0:0;
-  const sap=valid?Number(a.quantidade_sap)||0:0;
-  const format=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:3});
   $('stockAccuracyPercent').textContent=valid?percent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
   $('stockAccuracyState').textContent=!valid?'Sem contagens comparáveis'
     :percent>100?'Acima do SAP'
-    :percent<100?'Abaixo do SAP':'Igual ao SAP (total)';
-  $('stockAccuracyCounted').textContent=valid?format(counted):'—';
-  $('stockAccuracySap').textContent=valid?format(sap):'—';
-  const max=Math.max(counted,sap,0);
-  const countedPct=max?Math.min(100,counted/max*100):0,sapPct=max?Math.min(100,sap/max*100):0;
-  $('stockAccuracyCountBar').style.width=countedPct.toFixed(2)+'%';
-  $('stockAccuracySapBar').style.width=sapPct.toFixed(2)+'%';
-  $('stockAccuracyProducts').textContent=comparable+' produto'+(comparable===1?'':'s')+' comparado'+(comparable===1?'':'s');
+    :percent<100?'Abaixo do SAP':'Igual ao SAP';
+  drawGauge('stockAccuracy',valid?percent:0);
   const warnings=[];
   if(a.unidades_mistas)warnings.push('UMs diferentes: total indicativo');
-  if(Number(a.sem_saldo_sap)>0)warnings.push(format(Number(a.sem_saldo_sap))+' produto(s) sem saldo SAP');
+  if(Number(a.sem_saldo_sap)>0)warnings.push('Itens sem saldo SAP desconsiderados');
   $('stockAccuracyWarning').textContent=warnings.join(' · ');
   $('stockAccuracyWarning').hidden=!warnings.length;
 }

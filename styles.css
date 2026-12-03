@@ -381,29 +381,24 @@
   .round-legend{gap:9px;font-size:.76rem}
 }
 
-/* Acuracidade física / SAP — mesma seleção de centro e depósito do progresso. */
-.stock-accuracy-panel{display:grid;gap:17px;border-color:#d8e4f0}
-.stock-accuracy-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
-.stock-accuracy-top h3{margin:0 0 5px;font-size:1.07rem}
-.stock-accuracy-headline{display:flex;flex-direction:column;align-items:flex-end;gap:1px;text-align:right}
-.stock-accuracy-headline strong{font-size:2.15rem;line-height:1.12;color:#183c63;font-weight:850;font-variant-numeric:tabular-nums}
-.stock-accuracy-headline .tiny{font-size:.78rem}
-.stock-accuracy-chart{display:grid;gap:14px}
-.stock-accuracy-bar{display:grid;gap:7px}
-.stock-accuracy-label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.86rem;color:#536781}
-.stock-accuracy-label strong{font-size:.89rem;color:#1b344f;font-weight:750;font-variant-numeric:tabular-nums}
-.stock-accuracy-track{height:13px;border-radius:999px;background:#edf2f8;overflow:hidden}
-.stock-accuracy-fill{height:100%;border-radius:999px;transition:width .25s ease}
-.stock-accuracy-fill.physical{background:#337cb5}
-.stock-accuracy-fill.sap{background:#9eafc2}
-.stock-accuracy-foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px 15px}
-.stock-accuracy-foot .tiny{font-size:.76rem}
-#stockAccuracyWarning{color:#8b6534}
+/* Dois velocímetros: layout alinhado em desktop, empilhado em telas menores. */
+.dashboard-gauges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.dashboard-gauges .gauge-panel{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;min-width:0;min-height:0;margin:0;padding:22px 15px 18px;gap:10px;background:linear-gradient(140deg,#fff 50%,#f0f5fb 100%)}
+.dashboard-gauges .gauge-intro{width:100%;min-height:51px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px}
+.dashboard-gauges .gauge-intro h3{font-size:1.07rem;margin:0;line-height:1.35}
+.dashboard-gauges .gauge-visual{width:min(290px,100%);min-width:0;height:auto;margin:0 auto;padding-bottom:0}
+.dashboard-gauges .gauge-svg{display:block;width:100%;height:149px}
+.dashboard-gauges .gauge-number{position:static;margin-top:0}
+.dashboard-gauges .gauge-scale{margin-top:11px}
+.stock-accuracy-panel{border-color:#d8e4f0}
+#stockAccuracyWarning{color:#8b6534;font-size:.75rem;line-height:1.35;text-align:center}
 .stock-accuracy-panel[aria-busy="true"]{opacity:.55;transition:opacity .18s}
-@media(max-width:520px){
-  .stock-accuracy-panel{gap:14px}
-  .stock-accuracy-top{gap:10px}
-  .stock-accuracy-headline strong{font-size:1.75rem}
-  .stock-accuracy-top h3{font-size:1rem}
+@media(max-width:760px){
+  .dashboard-gauges{grid-template-columns:1fr;gap:13px}
+  .dashboard-gauges .gauge-panel{padding:20px 15px;gap:9px}
+  .dashboard-gauges .gauge-intro{min-height:0}
 }
-@media(prefers-reduced-motion:reduce){.stock-accuracy-fill{transition:none}}
+@media(max-width:440px){
+  .dashboard-gauges .gauge-visual{width:min(290px,100%)}
+  .dashboard-gauges .gauge-panel{padding:18px 12px}
+}
