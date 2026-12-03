@@ -557,6 +557,37 @@ async function exportarRecontagem(numeroRodada,button){
   finally{btnBusy(button,false);renderRecountExports();}
 }
 
+/** Comparação por quantidades, não pelo percentual de SKUs contados.
+ * O backend usa a última rodada com lançamento de cada produto, sem repetir recontagens.
+ */
+function paintStockAccuracy(data){
+  const a=data||{},center=$('dashboardCenter').value,depot=$('dashboardDepot').value;
+  $('stockAccuracyScope').textContent=center
+    ?'Centro '+center+(depot?' · Depósito '+depot:' · Todos os depósitos')
+    :'Selecione um centro';
+  const comparable=Number(a.produtos_comparados)||0,percent=Number(a.percentual);
+  const valid=comparable>0&&a.percentual!==null&&a.percentual!==undefined&&Number.isFinite(percent);
+  const counted=valid?Number(a.quantidade_contada)||0:0;
+  const sap=valid?Number(a.quantidade_sap)||0:0;
+  const format=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:3});
+  $('stockAccuracyPercent').textContent=valid?percent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
+  $('stockAccuracyState').textContent=!valid?'Sem contagens comparáveis'
+    :percent>100?'Acima do SAP'
+    :percent<100?'Abaixo do SAP':'Igual ao SAP (total)';
+  $('stockAccuracyCounted').textContent=valid?format(counted):'—';
+  $('stockAccuracySap').textContent=valid?format(sap):'—';
+  const max=Math.max(counted,sap,0);
+  const countedPct=max?Math.min(100,counted/max*100):0,sapPct=max?Math.min(100,sap/max*100):0;
+  $('stockAccuracyCountBar').style.width=countedPct.toFixed(2)+'%';
+  $('stockAccuracySapBar').style.width=sapPct.toFixed(2)+'%';
+  $('stockAccuracyProducts').textContent=comparable+' produto'+(comparable===1?'':'s')+' comparado'+(comparable===1?'':'s');
+  const warnings=[];
+  if(a.unidades_mistas)warnings.push('UMs diferentes: total indicativo');
+  if(Number(a.sem_saldo_sap)>0)warnings.push(format(Number(a.sem_saldo_sap))+' produto(s) sem saldo SAP');
+  $('stockAccuracyWarning').textContent=warnings.join(' · ');
+  $('stockAccuracyWarning').hidden=!warnings.length;
+}
+
 /** Os cards e o velocímetro SEMPRE recebem exatamente o mesmo escopo do centro/depósito. */
 function paintScopedIndicators(metricas){
   const m=metricas||{total:0,contados:0,batendo:0,divergentes:0,percentual:0};
@@ -568,6 +599,7 @@ function paintScopedIndicators(metricas){
   ];
   $('stats').innerHTML=cards.map(c=>`<div class="stat stat-${c.classe}"><span>${safe(c.nome)}</span><strong>${num(c.quantidade)}</strong></div>`).join('');
   paintGauge(m);
+  paintStockAccuracy(m.acuracidade);
 }
 function sectorRecommendation(round){
   if(round.status==='REABRINDO')return {classe:'active',texto:'Reabrindo',nota:'Aguarde'};
@@ -733,6 +765,7 @@ function followupLoading(active){
   $('followupBody').setAttribute('aria-busy',String(active));
   $('stats').setAttribute('aria-busy',String(active));
   document.querySelector('.gauge-panel').setAttribute('aria-busy',String(active));
+  document.querySelector('.stock-accuracy-panel').setAttribute('aria-busy',String(active));
 }
 async function refreshFollowup(){
   if(!canSupervise())return;

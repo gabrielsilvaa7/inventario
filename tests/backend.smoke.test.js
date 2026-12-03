@@ -127,6 +127,35 @@ const quickBefore=env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025'
 assert.equal(quickBefore.total,3);
 assert.equal(quickBefore.total_filtrado,1);
 assert.equal(quickBefore.itens[0].codigo,'2000');
+// Acuracidade: última rodada por SKU/deposito; inclui múltiplos endereços e exclui estoque SAP zero.
+const accBase=[
+  {codigo:'A',centro:'1025',deposito:'1',quantidade_sap:100,um:'UN'},
+  {codigo:'B',centro:'1025',deposito:'1',quantidade_sap:50,um:'UN'},
+  {codigo:'A',centro:'1025',deposito:'2',quantidade_sap:100,um:'UN'},
+  {codigo:'Z',centro:'1025',deposito:'1',quantidade_sap:0,um:'UN'}
+];
+const accRounds=[
+  {rodada_id:'acc-r1',numero:1},{rodada_id:'acc-r2',numero:2},{rodada_id:'acc-dep2',numero:1}
+];
+const accCounts=[
+  {codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:40},
+  {codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:50},
+  {codigo:'A',centro:'1025',deposito:'2',rodada_id:'acc-dep2',quantidade:110},
+  {codigo:'Z',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:7}
+];
+const accCentro=env.acuracidadeEstoque_(accBase,accCounts,accRounds);
+assert.equal(accCentro.percentual,100,'Centro: (90+110)/(100+100)');
+assert.equal(accCentro.produtos_comparados,2,'SKU sem contagem não entra no denominador');
+assert.equal(accCentro.sem_saldo_sap,1,'SKU com saldo SAP zero excluído');
+const accDeposito=accBase.filter(x=>x.deposito==='1');
+assert.equal(env.acuracidadeEstoque_(accDeposito,accCounts,accRounds).percentual,90,'Depósito: 90/100');
+assert.equal(env.acuracidadeEstoque_(accBase,[],accRounds).percentual,null,'Sem contagens');
+const accRecontagem=accCounts.concat({codigo:'A',centro:'1025',deposito:'1',rodada_id:'acc-r2',quantidade:80});
+assert.equal(env.acuracidadeEstoque_(accDeposito,accRecontagem,accRounds).percentual,80,'Recontagem substitui a primeira');
+assert.equal(env.acuracidadeEstoque_(accBase,accRecontagem,accRounds).percentual,95,'Centro consolida recontagem e outro depósito');
+const accComKg=accBase.concat({codigo:'KG1',centro:'1025',deposito:'1',quantidade_sap:5,um:'KG'});
+const accKgCounts=accRecontagem.concat({codigo:'KG1',centro:'1025',deposito:'1',rodada_id:'acc-r1',quantidade:5});
+assert.equal(env.acuracidadeEstoque_(accComKg,accKgCounts,accRounds).unidades_mistas,true,'Aviso para UMs diferentes');
 // As sugestões são privadas, limitadas ao centro/deposito/rodada e pesquisáveis por descrição.
 fail(()=>env.sugerirProdutos({token:'invalido',centro:'1025',deposito:'1',termo:'prod'}),/Sessão/);
 assert.equal(env.sugerirProdutos({token:a,centro:'1025',deposito:'1',termo:'prod'}).itens.length,3);
@@ -139,6 +168,8 @@ assert.equal(env.painel({token}).progresso_geral.total,4);
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.total,1);
 assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.total,1);
 assert.equal(env.painel({token}).progresso_geral.contados,0);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,null);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,null);
 fail(()=>env.exportarListaRecontagem({token,centro:'1025',deposito:'1',numero:2}),/encerrada/);
 fail(()=>env.exportarListaRecontagem({token,centro:'1025',deposito:'1',numero:4}),/2ª ou 3ª/);
 fail(()=>env.exportarListaRecontagem({token:a,centro:'1025',deposito:'1',numero:2}),/supervisor/);
@@ -168,6 +199,8 @@ fail(()=>count(a,'1000',8,l1,'1',undefined,{primeiro_conferente:'X'}),/Conferent
 fail(()=>count(a,'1000',8,l1,'1',undefined,{segundo_conferente:'Maria Silva'}),/distintos/);
 const uuid=crypto.randomUUID();count(a,'1000',8,l1,'1',uuid);assert.equal(count(a,'1000',8,l1,'1',uuid).duplicado,true);
 assert.equal(env.table_('CONTAGENS')[0].posicao,'A01001');
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,80);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,80);
 assert.equal(env.table_('CONTAGENS')[0].rua,3);
 assert.equal(env.table_('CONTAGENS')[0].palete,4);
 assert.equal(env.table_('AUDITORIA').filter(x=>x.acao==='CONTAGEM_REGISTRADA')[0].detalhes.includes('"um":"UN"'),true,'UM validada também aparece na auditoria');
@@ -191,6 +224,11 @@ const quickScoped=env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025'
 assert.equal(quickScoped.metricas.total,3,'Cards não mudam com o termo do filtro da lista');
 assert.equal(quickScoped.metricas.contados,2);
 assert.equal(quickScoped.metricas.percentual,66.7);
+assert.equal(quickScoped.metricas.acuracidade.produtos_comparados,2);
+assert.equal(quickScoped.metricas.acuracidade.unidades_mistas,true);
+assert.equal(quickScoped.metricas.acuracidade.percentual,91.1);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,91.1);
+assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.acuracidade.percentual,null);
 assert.equal(quickScoped.total_filtrado,1);
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'9'}}).metricas.contados,0);
 assert.equal(env.previsualizarAtualizacaoSAP({token}).pode_atualizar,false);
@@ -360,6 +398,9 @@ legacyTab.rows[legacyIndex][10]='DIVERGENTE_FINAL';
 assert.equal(finalizedStats.metricas.contados,3);
 assert.equal(finalizedStats.metricas.batendo,2);
 assert.equal(finalizedStats.metricas.divergentes,1);
+assert.equal(finalizedStats.metricas.acuracidade.quantidade_contada,11.25,'Não soma rodadas diferentes');
+assert.equal(finalizedStats.metricas.acuracidade.percentual,91.8);
+assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,91.8);
 assert.equal(finalizedStats.setores.find(x=>x.deposito==='1').divergentes_na_rodada,1);
 assert.equal(env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.divergentes,1);
 const closedThird=finalizedStats.acompanhamento;

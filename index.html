@@ -120,6 +120,32 @@
             <div class="gauge-scale" aria-label="Escala de cores do velocímetro"><span><i class="gauge-key low"></i>0–35%</span><span><i class="gauge-key mid"></i>35–65%</span><span><i class="gauge-key high"></i>65–100%</span></div>
           </div>
         </article>
+        <article class="panel stock-accuracy-panel" aria-labelledby="stockAccuracyTitle">
+          <div class="stock-accuracy-top">
+            <div>
+              <h3 id="stockAccuracyTitle">Acuracidade de Estoque</h3>
+              <span id="stockAccuracyScope" class="tiny">Centro selecionado</span>
+            </div>
+            <div class="stock-accuracy-headline" aria-live="polite">
+              <strong id="stockAccuracyPercent">—</strong>
+              <span id="stockAccuracyState" class="tiny">Sem contagens</span>
+            </div>
+          </div>
+          <div class="stock-accuracy-chart" role="group" aria-label="Comparação entre quantidade física contada e quantidade no SAP">
+            <div class="stock-accuracy-bar">
+              <div class="stock-accuracy-label"><span>Contado</span><strong id="stockAccuracyCounted">—</strong></div>
+              <div class="stock-accuracy-track"><div id="stockAccuracyCountBar" class="stock-accuracy-fill physical" style="width:0%"></div></div>
+            </div>
+            <div class="stock-accuracy-bar">
+              <div class="stock-accuracy-label"><span>SAP</span><strong id="stockAccuracySap">—</strong></div>
+              <div class="stock-accuracy-track"><div id="stockAccuracySapBar" class="stock-accuracy-fill sap" style="width:0%"></div></div>
+            </div>
+          </div>
+          <div class="stock-accuracy-foot">
+            <span id="stockAccuracyProducts" class="tiny">0 produtos comparados</span>
+            <span id="stockAccuracyWarning" class="tiny" hidden></span>
+          </div>
+        </article>
         <article class="panel progress-panel">
           <div class="panel-head"><div><h3>Acompanhamento de produtos</h3></div></div>
 

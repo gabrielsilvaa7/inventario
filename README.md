@@ -6,7 +6,7 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
 
 - Registro de contagens a partir de fichas físicas, com etiqueta, data, conferentes, quantidade e localização.
 - Até três rodadas por material, com identificação de divergências em relação à base SAP.
-- Dashboard de progresso, localização de materiais e exportação de relatórios.
+- Dashboard de progresso, **Acuracidade de Estoque** (quantidade contada / SAP para itens já contados, filtrada por centro/depósito), localização de materiais e relatórios.
 - Acessos por perfil: **Apontador**, **Supervisor** e **Administrador**.
 
 ## Tecnologias

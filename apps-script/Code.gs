@@ -440,16 +440,18 @@ function filtrarAcompanhamento(d){
   exigirSemLimpeza_();
   const u=auth_(d.token);requireSupervisor_(u);
   const inv=activeInventory_(),f=d.acompanhamento||{},centro=str_(f.centro),deposito=str_(f.deposito);
-  if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:metricasProdutos_([],[],[])};
-  // Uma única leitura por setor serve à tabela, aos cards e ao velocímetro.
+  if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[])}};
+  // Consulta leve: 9 colunas, incluindo quantidade SAP para calcular acuracidade sem outra chamada.
   const sheet=sh_('BASE_ESTOQUE'),last=sheet.getLastRow();
-  const rows=last>1?sheet.getRange(2,1,last-1,7).getValues():[];
+  const rows=last>1?sheet.getRange(2,1,last-1,9).getValues():[];
   const itens=rows.filter(row=>str_(row[0])===str_(inv.inventario_id)&&str_(row[5])===centro&&(!deposito||str_(row[6])===deposito))
-    .map(row=>({chave:str_(row[1]),codigo:str_(row[2]),descricao:str_(row[3]),centro:str_(row[5]),deposito:str_(row[6])}));
+    .map(row=>({chave:str_(row[1]),codigo:str_(row[2]),descricao:str_(row[3]),
+      um:str_(row[4]),centro:str_(row[5]),deposito:str_(row[6]),quantidade_sap:row[8]}));
   const contagens=table_('CONTAGENS').filter(c=>c.inventario_id===inv.inventario_id&&str_(c.centro)===centro&&(!deposito||str_(c.deposito)===deposito));
   const resultados=resultadosAtivos_().filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
   const rodadas=table_('RODADAS').filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
-  return {...acompanharProdutos_(itens,contagens,resultados,rodadas,f),metricas:metricasProdutos_(itens,contagens,resultados)};
+  return {...acompanharProdutos_(itens,contagens,resultados,rodadas,f),
+    metricas:{...metricasProdutos_(itens,contagens,resultados),acuracidade:acuracidadeEstoque_(itens,contagens,rodadas)}};
 }
 
 /** Sugestões por código ou descrição, limitadas a 12, sempre no setor/rodada permitidos. */
@@ -558,6 +560,42 @@ function metricasProdutos_(base,contagens,resultados){
     else if(Number(resultado.numero)===3)divergentes++;
   }
   return {...progresso,batendo,divergentes,etiquetas:contarEtiquetas_(contagens)};
+}
+
+/** Quantidade física / SAP somente dos SKUs que já têm lançamento.
+ * Soma endereços da última rodada efetivamente contada por Código + Centro + Depósito.
+ * Não soma rodadas anteriores, não confunde cobertura com percentual de quantidades.
+ * Sem quantidade SAP positiva, a divisão fica indefinida e o SKU é desconsiderado.
+ */
+function acuracidadeEstoque_(base,contagens,rodadas){
+  const numeroPorRodada=new Map(rodadas.map(r=>[str_(r.rodada_id),Number(r.numero)]));
+  const ultima=new Map();
+  for(const c of contagens){
+    const numero=numeroPorRodada.get(str_(c.rodada_id));
+    if(!Number.isFinite(numero)||numero<1)continue;
+    const chave=normalizeKey_(c.codigo,c.centro,c.deposito),anterior=ultima.get(chave);
+    const quantidade=Number(c.quantidade);
+    if(!Number.isFinite(quantidade))continue;
+    if(!anterior||numero>anterior.numero)ultima.set(chave,{numero,quantidade});
+    else if(numero===anterior.numero)anterior.quantidade+=quantidade;
+  }
+  let quantidadeSap=0,quantidadeContada=0,produtos=0,semSaldoSap=0;
+  const unidades=new Set();
+  for(const p of base){
+    const fisico=ultima.get(normalizeKey_(p.codigo,p.centro,p.deposito));
+    if(!fisico)continue;
+    const sap=Number(p.quantidade_sap);
+    if(!Number.isFinite(sap)||sap<=0){semSaldoSap++;continue;}
+    quantidadeSap+=sap;quantidadeContada+=fisico.quantidade;produtos++;
+    unidades.add(norm_(p.um));
+  }
+  return {
+    percentual:produtos&&quantidadeSap>0?Math.round(quantidadeContada/quantidadeSap*1000)/10:null,
+    quantidade_sap:Math.round(quantidadeSap*1000)/1000,
+    quantidade_contada:Math.round(quantidadeContada*1000)/1000,
+    produtos_comparados:produtos,sem_saldo_sap:semSaldoSap,
+    unidades_mistas:unidades.size>1
+  };
 }
 
 /** Exportação cega, restrita a supervisor: exclusivamente divergentes da rodada anterior já encerrada.
@@ -803,7 +841,9 @@ function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireSupervisor_
   const baseSetor=base.filter(x=>str_(x.centro)===centroEscopo&&(!depositoEscopo||str_(x.deposito)===depositoEscopo));
   const contagensSetor=counts.filter(x=>str_(x.centro)===centroEscopo&&(!depositoEscopo||str_(x.deposito)===depositoEscopo));
   const resultadosSetor=results.filter(x=>str_(x.centro)===centroEscopo&&(!depositoEscopo||str_(x.deposito)===depositoEscopo));
-  const metricas=metricasProdutos_(baseSetor,contagensSetor,resultadosSetor);
+  const rodadasSetor=rounds.filter(x=>str_(x.centro)===centroEscopo&&(!depositoEscopo||str_(x.deposito)===depositoEscopo));
+  const metricas={...metricasProdutos_(baseSetor,contagensSetor,resultadosSetor),
+    acuracidade:acuracidadeEstoque_(baseSetor,contagensSetor,rodadasSetor)};
   return {usuario:u,inventario:{id:inv.inventario_id,nome:'Inventário Geral'},modo:modoOperacao_(),
     resumo:{total_skus:base.length,total_lancamentos:counts.length},
     progresso_geral:metricas,metricas,
