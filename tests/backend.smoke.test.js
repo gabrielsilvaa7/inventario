@@ -142,6 +142,22 @@ assert.equal(env.sessaoAtual({token:c}).usuario.perfil,'APONTADOR');
 assert.equal(env.entrar({usuario:'CONTC',senha:'senhafortedez123'}).usuario.perfil,'APONTADOR');
 assert.equal(env.listarUsuarios({token}).find(u=>u.usuario==='CONTC').perfil,'APONTADOR');
 assert.equal(env.listarPermissoesContadores({token}).length,3);
+// Espectador: somente contexto de sessão e consultas do Dashboard, nunca operações.
+env.cadastrarUsuario({token,usuario:{usuario:'VISOR1',nome:'Espectador',senha:'senhafortedez123',perfil:'ESPECTADOR'}});
+const espectador=login('VISOR1');
+assert.equal(env.sessaoAtual({token:espectador}).usuario.perfil,'ESPECTADOR');
+assert.equal(env.listarUsuarios({token}).find(u=>u.usuario==='VISOR1').perfil,'ESPECTADOR');
+assert.equal(env.listarPermissoesContadores({token}).length,3);
+assert(env.carregarContexto({token:espectador}).setores.length>0);
+const escopoEspectador={centro:'1025',deposito:'1'};
+assert.deepEqual(env.painel({token:espectador,acompanhamento:escopoEspectador}).metricas,env.painel({token,acompanhamento:escopoEspectador}).metricas);
+assert.equal(env.filtrarAcompanhamento({token:espectador,acompanhamento:escopoEspectador}).total,3);
+for(const metodo of ['consultarProduto','catalogoProdutos','sugerirProdutos','salvarContagem'])
+  fail(()=>env[metodo]({token:espectador,...escopoEspectador,codigo:'1000',termo:'1000',request_id:crypto.randomUUID()}),/permissão para contagem/);
+for(const metodo of ['encerrarRodada','reabrirRodada','abrirProximaRodada','listarPermissoesContadores','definirPermissaoContador','atualizarConfiguracao','exportarListaRecontagem','exportarRelatorioInventario','exportarLocalizador'])
+  fail(()=>env[metodo]({token:espectador,...escopoEspectador}),/supervisor/);
+for(const metodo of ['listarUsuarios','cadastrarUsuario','estadoAmbiente','limparDadosTeste','iniciarInventarioOficial','previsualizarAtualizacaoSAP','atualizarBaseSAP'])
+  fail(()=>env[metodo]({token:espectador}),/administrador/);
 fail(()=>env.cadastrarUsuario({token,usuario:{usuario:'NOVO1',nome:'Teste',senha:'senhafortedez123',perfil:'CONTADOR'}}),/Perfil/);
 fail(()=>env.previsualizarAtualizacaoSAP({token:a}),/administrador/);
 fail(()=>env.atualizarBaseSAP({token:a,confirmacao:'ATUALIZAR BASE SAP'}),/administrador/);
@@ -610,7 +626,7 @@ assert.equal(env.table_('RODADAS').length,2);
 assert(env.table_('RODADAS').every(x=>Number(x.numero)===1&&x.status==='ABERTA'));
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).acompanhamento.conclusao,0);
 assert.equal(env.table_('BASE_ESTOQUE').length,4);
-assert.equal(env.table_('USUARIOS').length,4);
+assert.equal(env.table_('USUARIOS').length,5);
 assert.equal(env.table_('AUDITORIA').length,1);
 assert.equal(env.table_('AUDITORIA')[0].acao,'AMBIENTE_TESTE_LIMPO');
 assert.equal(env.painel({token}).resumo.total_lancamentos,0);
