@@ -34,8 +34,8 @@
     </header>
     <div class="layout">
       <nav class="tabs" aria-label="Navegação">
-        <button type="button" class="tab active" data-tab="contagem">Contagem</button>
-        <button type="button" class="tab supervisor-only" data-tab="painel">Dashboard</button>
+        <button type="button" class="tab active counting-only" data-tab="contagem">Contagem</button>
+        <button type="button" class="tab dashboard-only" data-tab="painel">Dashboard</button>
         <button type="button" class="tab supervisor-only" data-tab="supervisao">Supervisão</button>
         <button type="button" class="tab admin-only" data-tab="usuarios">Administração</button>
       </nav>
@@ -161,7 +161,7 @@
         <article class="panel progress-panel">
           <div class="panel-head"><div><h3>Acompanhamento de produtos</h3></div></div>
 
-          <div id="recountExportPanel" class="recount-export-panel" hidden>
+          <div id="recountExportPanel" class="recount-export-panel supervisor-only" hidden>
             <div class="recount-export-copy"><strong>Recontagem</strong><span id="recountExportHint">Lista sem saldo SAP.</span></div>
             <div class="recount-export-buttons">
               <button type="button" class="btn secondary" id="exportRound2" hidden disabled>Exportar para 2ª contagem</button>
@@ -180,7 +180,7 @@
           <div class="followup-pagination"><span id="followupCount" class="tiny"></span><div><button type="button" class="btn secondary small" id="followupPrev" disabled>Anterior</button><span id="followupPage" class="tiny">Página 1</span><button type="button" class="btn secondary small" id="followupNext" disabled>Próxima</button></div></div>
         </article>
         <article class="panel">
-          <div class="panel-head locator-panel-head"><div><h3>Localizador de materiais</h3></div><button type="button" class="btn secondary locator-export-button" id="exportLocator">Exportar localizações · CSV</button></div>
+          <div class="panel-head locator-panel-head"><div><h3>Localizador de materiais</h3></div><button type="button" class="btn secondary locator-export-button supervisor-only" id="exportLocator">Exportar localizações · CSV</button></div>
           <form id="filterForm" class="filter-grid">
             <label>Código<input id="filterCode" placeholder="Código SAP"></label>
             <label>Centro<input id="filterCenter" placeholder="1025"></label>
@@ -234,7 +234,7 @@
         </article>
         <h3>Gerenciar usuários</h3>
         <div class="two-col">
-          <article class="panel"><h3>Novo usuário</h3><form id="userForm" class="stack"><label>Usuário<input id="newUsername" placeholder="JOAO.SILVA" minlength="3" required></label><label>Nome<input id="newName" required></label><label>Perfil<select id="newRole"><option value="APONTADOR">Apontador</option><option value="SUPERVISOR">Supervisor</option><option value="ADMIN">Administrador</option></select></label><label>Senha inicial<input id="newPassword" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn primary" type="submit">Cadastrar usuário</button></form></article>
+          <article class="panel"><h3>Novo usuário</h3><form id="userForm" class="stack"><label>Usuário<input id="newUsername" placeholder="JOAO.SILVA" minlength="3" required></label><label>Nome<input id="newName" required></label><label>Perfil<select id="newRole"><option value="APONTADOR">Apontador</option><option value="SUPERVISOR">Supervisor</option><option value="ADMIN">Administrador</option><option value="ESPECTADOR">Espectador</option></select></label><label>Senha inicial<input id="newPassword" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn primary" type="submit">Cadastrar usuário</button></form></article>
           <article class="panel"><h3>Equipe autorizada</h3><div id="userList" class="people-list"></div></article>
         </div>
       </section>
@@ -274,6 +274,6 @@
     <p id="sectorNoExports" class="hint" hidden>Nenhum arquivo disponível ainda.</p>
     <div class="round-dialog-actions"><button type="button" class="btn secondary" id="sectorResultClose">Fechar</button></div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=68cfd4582eb2a8861f460849aa2ad4483d5907cd"></script>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=perfil-espectador-1"></script>
 </body>
 </html>
