@@ -11,6 +11,15 @@ A aba **Administração** oferece dois botões: **Verificar alterações** e **A
 5. Revise a prévia. Se não houver impedimentos, clique em **Atualizar Base SAP** e digite **ATUALIZAR BASE SAP** na confirmação.
 6. Aguarde a mensagem de sucesso, sem fechar a página. Atualize o navegador em outros computadores para recarregar o catálogo de produtos.
 
+## Correção de quantidade formatada (ex.: 1.106)
+- Quantidade SAP exibida como **1.106** (mil cento e seis) precisa ser importada como **1106**, nunca como **1,106**.
+- O backend atualizado usa o valor numérico original do Google Sheets na leitura do SAP e mantém a exibição textual somente para códigos, descrições e identificadores.
+- Essa correção só vale para **novas importações**. Uma fotografia SAP antiga com saldo incorreto **não se corrige ao atualizar apenas o código**.
+- No modo **TESTE**, faça backup ou exporte o que desejar preservar, use **Apagar registros de teste** (essa ação apaga os lançamentos de teste) e depois **Verificar alterações → Atualizar Base SAP** para gerar uma nova fotografia.
+- Confira o saldo do produto na **base ativa**, que pode ser `BASE_SAP_<versão>`, antes de repetir a contagem.
+- No modo **OFICIAL**, não use limpeza ou atualização da base; solicite uma reconciliação controlada à TI.
+- Nas contagens, digite mil unidades como **1000** (sem separador de milhar). Para frações, use vírgula, por exemplo **1,250**.
+ 
 ## Condições de segurança
 - Somente a função do backend, autenticada como **ADMIN**, pode atualizar a base. Ocultar botões no HTML não é a única proteção.
 - O recurso é **bloqueado em modo OFICIAL**, inclusive para o administrador.

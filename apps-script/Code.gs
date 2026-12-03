@@ -87,6 +87,16 @@ function sha_(s){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_25
 function random_(){return uuid_().replace(/-/g,'')+uuid_().replace(/-/g,'');}
 function passHash_(password,salt){let h=str_(password)+'|'+str_(salt)+'|'+prop_('AUTH_PEPPER');for(let i=0;i<PASSWORD_ROUNDS;i++)h=sha_(h);return h;}
 function decimal_(raw,label){ if(typeof raw==='number'){if(!Number.isFinite(raw))throw Error(label+' inválido.');return raw;}const v=str_(raw);if(!v)throw Error(label+' obrigatório.');let txt=v;if(txt.includes(','))txt=txt.replace(/\./g,'').replace(',','.');if(!/^-?\d+(\.\d+)?$/.test(txt))throw Error(label+' inválido.');const n=Number(txt);if(!Number.isFinite(n))throw Error(label+' inválido.');return n;}
+/** Valores SAP de uma célula NUMÉRICA vêm de getValues() (sem formatação).
+ * Texto de origem no padrão brasileiro com ponto de milhar é normalizado
+ * só na importação SAP, sem mudar o parser de contagens dos apontadores.
+ */
+function decimalSAP_(raw,label){
+  if(typeof raw==='number')return decimal_(raw,label);
+  const v=str_(raw);
+  if(/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(v))return decimal_(v.replace(/\./g,''),label);
+  return decimal_(v,label);
+}
 function integer_(raw,label){const n=Number(raw);if(!Number.isSafeInteger(n)||n<1)throw Error(label+' deve ser número inteiro a partir de 1.');return n;}
 /** Endereço alfanumérico (p.ex. A01001), preservando zeros iniciais e normalizado em maiúsculas. */
 function normalizarPosicao_(raw){
@@ -232,7 +242,10 @@ function instalarProjeto(){
 }
 /** Valida a origem SAP e constrói uma nova fotografia, sem alterar a planilha origem. */
 function lerBaseSAP_(source,inventoryId){
-  const values=source.getDataRange().getDisplayValues();
+  const range=source.getDataRange();
+  // getDisplayValues conserva códigos com zeros à esquerda; getValues evita que
+  // a quantidade numérica 1106, exibida como "1.106", seja importada como 1.106.
+  const values=range.getDisplayValues(),rawValues=range.getValues();
   if(values.length<2)throw Error('A base SAP de origem está vazia.');
   const names=values.shift().map(s=>norm_(s).normalize('NFD').replace(/[\u0300-\u036f]/g,''));
   const required=['CODIGO PRODUTO','DESCRICAO PRODUTO','UNIDADE DE MEDIDA','CENTRO','DEPOSITO','DESCRICAO DO DEPOSITO','QUANTIDADE','VALOR','MOEDA','ESTOQUE BLOQUEADO','EM TRANSFERENCIA (CENTRO)','TRANSITO E TE'];
@@ -245,11 +258,16 @@ function lerBaseSAP_(source,inventoryId){
     if(!c[2])throw Error('Linha '+(index+2)+' sem unidade de medida.');
     if(!c[8])throw Error('Linha '+(index+2)+' sem moeda.');
     const key=normalizeKey_(c[0],c[3],c[4]);
-    const qty=decimal_(c[6]||'0','QUANTIDADE na linha '+(index+2));
-    const valor=decimal_(c[7]||'0','VALOR na linha '+(index+2));
-    const bloq=decimal_(c[9]||'0','ESTOQUE BLOQUEADO');
-    const trans=decimal_(c[10]||'0','EM TRANSFERENCIA');
-    const te=decimal_(c[11]||'0','TRANSITO E TE');
+    const rawRow=rawValues[index+1]||[];
+    const quantidadeSAP=(field,label)=>{
+      const raw=rawRow[indices[field]];
+      return decimalSAP_(raw===null||raw===undefined||raw===''?(c[field]||'0'):raw,label);
+    };
+    const qty=quantidadeSAP(6,'QUANTIDADE na linha '+(index+2));
+    const valor=quantidadeSAP(7,'VALOR na linha '+(index+2));
+    const bloq=quantidadeSAP(9,'ESTOQUE BLOQUEADO');
+    const trans=quantidadeSAP(10,'EM TRANSFERENCIA');
+    const te=quantidadeSAP(11,'TRANSITO E TE');
     if(mapped.has(key)){
       const prev=mapped.get(key);
       if(norm_(prev[4])!==norm_(c[2])||norm_(prev[10])!==norm_(c[8]))throw Error('Mesmo código/centro/depósito com UM ou moeda diferente: '+key);

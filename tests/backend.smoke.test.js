@@ -60,6 +60,49 @@ assert.equal(env.sessaoAtual({token}).usuario.perfil,'ADMIN');
 assert.equal(env.estadoAmbiente({token}).modo,'TESTE');
 assert.equal(props.get('INVENTARIO_MODO'),'TESTE');
 
+// O SAP pode exibir "1.106" como separador de milhar. O valor numérico
+// subjacente deve entrar como 1106, não como 1.106.
+assert.equal(env.decimalSAP_(1106,'SAP'),1106);
+assert.equal(env.decimalSAP_('1.106','SAP'),1106,'Fallback para texto brasileiro com milhar');
+assert.equal(env.decimalSAP_('12.345,67','SAP'),12345.67);
+assert.equal(env.decimalSAP_(1.106,'SAP'),1.106,'Decimal real deve continuar decimal');
+assert.equal(env.decimalSAP_('1,250','SAP'),1.25);
+assert.equal(env.decimal_('1.106','Quantidade apontada'),1.106,'Parser dos apontamentos não muda');
+const sapHeader=header.slice();
+const brRows=[
+  ['000123','Estoque com milhar','UN','1025','1','Estoque','1.106','2.500,75','BRL','0','0','0'],
+  ['000124','Estoque decimal','KG','1025','1','Estoque','1,106','2,50','BRL','0','0','0']
+];
+const brValues=[
+  [123,'Estoque com milhar','UN',1025,1,'Estoque',1106,2500.75,'BRL',0,0,0],
+  [124,'Estoque decimal','KG',1025,1,'Estoque',1.106,2.5,'BRL',0,0,0]
+];
+const brSource={getDataRange:()=>({
+  getDisplayValues:()=>[sapHeader,...brRows],
+  getValues:()=>[sapHeader,...brValues]
+})};
+const brParsed=env.lerBaseSAP_(brSource,'test-br');
+assert.equal(brParsed.registros.length,2);
+assert.equal(brParsed.registros.find(x=>x[2]==='000123')[8],1106,
+  '1106 formatado como 1.106 deve ficar 1106 no snapshot');
+assert.equal(brParsed.registros.find(x=>x[2]==='000123')[9],2500.75);
+assert.equal(brParsed.registros.find(x=>x[2]==='000124')[8],1.106,
+  'KG com valor numérico decimal verdadeiro não pode ser convertido em 1106');
+assert.equal(brParsed.registros[0][2],'000123','Códigos com zeros iniciais preservados');
+const sapItem=brParsed.registros.find(x=>x[2]==='000123');
+const acuracidadeReal=env.acuracidadeEstoque_(
+  [{codigo:sapItem[2],descricao:sapItem[3],um:sapItem[4],centro:sapItem[5],deposito:sapItem[6],quantidade_sap:sapItem[8]}],
+  [{codigo:'000123',centro:'1025',deposito:'1',rodada_id:'br-r1',quantidade:1000}],
+  [{rodada_id:'br-r1',numero:1,centro:'1025',deposito:'1'}],[]);
+assert.equal(acuracidadeReal.percentual,90.4,'1000/1106 = 90,4%, não 90.415,9%');
+assert.equal(acuracidadeReal.parcial.percentual,90.4,'O erro de milhar também não deve afetar a acuracidade parcial');
+const brText={getDataRange:()=>({
+  getDisplayValues:()=>[sapHeader,brRows[0]],
+  getValues:()=>[sapHeader,[...brValues[0].slice(0,6),'1.106','2.500,75','BRL',0,0,0]]
+})};
+assert.equal(env.lerBaseSAP_(brText,'test-raw-text').registros[0][8],1106,
+  'Texto brasileiro com ponto de milhar também é interpretado corretamente');
+
 // Integração: prévia, atualização versionada e preservação da fonte SAP.
 const sapSheet=source.getSheetByName('Data');
 const originalRows=sapSheet.rows.map(row=>row.slice());
