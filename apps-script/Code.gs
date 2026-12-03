@@ -108,6 +108,8 @@ function noNeg_(n,label){if(n<0)throw Error(label+' não pode ser negativo.');re
 function toMillis_(x){const n=new Date(String(x)).getTime();return Number.isFinite(n)?n:0;}
 function isSupervisor_(u){return u.perfil==='ADMIN'||u.perfil==='SUPERVISOR';}
 function requireSupervisor_(u){if(!isSupervisor_(u))throw Error('Operação permitida somente para supervisor.');}
+function requireDashboard_(u){if(!isSupervisor_(u)&&u.perfil!=='ESPECTADOR')throw Error('Operação permitida somente para supervisor, administrador ou espectador.');}
+function requireCounting_(u){if(!['ADMIN','SUPERVISOR','APONTADOR','CONTADOR'].includes(u.perfil))throw Error('Perfil sem permissão para contagem.');}
 function requireAdmin_(u){if(u.perfil!=='ADMIN')throw Error('Operação permitida somente para administrador.');}
 function writeAudit_(usuario,acao,entidade,ref,detalhes){appendMany_('AUDITORIA',[[uuid_(),iso_(),usuario,acao,entidade,str_(ref),JSON.stringify(detalhes||{})]]);}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(30000);try{return fn();}finally{lock.releaseLock();}}
@@ -412,7 +414,7 @@ function sair(d){return withLock_(()=>{
 function sessaoAtual(d){return {usuario:auth_(d.token),inventario:activeInventory_().nome};}
 function carregarContexto(d){exigirSemLimpeza_();const u=auth_(d.token),inv=activeInventory_();const rounds=table_('RODADAS').filter(r=>r.inventario_id===inv.inventario_id);const grouping=new Map();for(const r of rounds){const k=r.centro+'|'+r.deposito,prev=grouping.get(k);if(!prev||Number(r.numero)>Number(prev.numero))grouping.set(k,r);}
   return {usuario:u,inventario:{id:inv.inventario_id,nome:'Inventário Geral'},modo:modoOperacao_(),setores:[...grouping.values()].map(r=>({centro:String(r.centro),deposito:String(r.deposito),rodada_id:r.rodada_id,numero:Number(r.numero),status:r.status})).sort((a,b)=>a.centro.localeCompare(b.centro)||a.deposito.localeCompare(b.deposito))};}
-function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token),inv=activeInventory_(),center=str_(d.centro),depot=str_(d.deposito),code=str_(d.codigo);
+function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),center=str_(d.centro),depot=str_(d.deposito),code=str_(d.codigo);
   const rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];if(!r||r.status!=='ABERTA')throw Error('Não há rodada aberta para o centro/depósito escolhido.');
   const p=inventoryBase_(inv.inventario_id,center,depot).find(x=>str_(x.codigo)===code);if(!p)throw Error('Código não encontrado na base SAP deste centro e depósito.');
   const targets=targetForRound_(r,inventoryBase_(inv.inventario_id,center,depot),resultadosAtivos_());
@@ -429,7 +431,7 @@ function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token),inv=acti
  */
 function catalogoProdutos(d){
   exigirSemLimpeza_();
-  const u=auth_(d.token),inv=activeInventory_(),centro=str_(d.centro),deposito=str_(d.deposito);
+  const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),centro=str_(d.centro),deposito=str_(d.deposito);
   if(!centro)throw Error('Selecione o centro e o depósito antes de pesquisar.');
   const rodadas=sector_(inv.inventario_id,centro,deposito),rodada=rodadas[rodadas.length-1];
   if(!rodada||rodada.status!=='ABERTA')return {rodada_id:rodada?rodada.rodada_id:'',itens:[],unidades_medida:[]};
@@ -456,7 +458,7 @@ function catalogoProdutos(d){
 /** Acompanhamento leve: filtros/paginação sem remontar endereços, aprovações ou painel inteiro. */
 function filtrarAcompanhamento(d){
   exigirSemLimpeza_();
-  const u=auth_(d.token);requireSupervisor_(u);
+  const u=auth_(d.token);requireDashboard_(u);
   const inv=activeInventory_(),f=d.acompanhamento||{},centro=str_(f.centro),deposito=str_(f.deposito);
   if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[],[],f)}};
   // Consulta leve: 9 colunas, incluindo quantidade SAP para calcular acuracidade sem outra chamada.
@@ -475,7 +477,7 @@ function filtrarAcompanhamento(d){
 /** Sugestões por código ou descrição, limitadas a 12, sempre no setor/rodada permitidos. */
 function sugerirProdutos(d){
   exigirSemLimpeza_();
-  const u=auth_(d.token),inv=activeInventory_();
+  const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_();
   const center=str_(d.centro),depot=str_(d.deposito),term=norm_(d.termo).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   if(!center||term.length<2)return {itens:[],limite:12};
   const rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];
@@ -498,7 +500,7 @@ function sugerirProdutos(d){
 }
 
 function salvarContagem(d){return withLock_(()=>{
-  exigirSemLimpeza_();const u=auth_(d.token),inv=activeInventory_(),req=str_(d.request_id);if(req.length<12)throw Error('Identificador do lançamento inválido.');
+  exigirSemLimpeza_();const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),req=str_(d.request_id);if(req.length<12)throw Error('Identificador do lançamento inválido.');
   const registros=table_('CONTAGENS'),old=registros.find(x=>x.request_id===req);
   if(old)return {ok:true,duplicado:true,lancamento_id:old.lancamento_id};
   const center=str_(d.centro),depot=str_(d.deposito),code=str_(d.codigo),rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];
@@ -876,8 +878,8 @@ function exportarLocalizador(d){return withLock_(()=>{
   return {total:itens.length,gerado_em:iso_(),filtro:f,itens};
 });}
 
-/** Dashboard somente para supervisor. Consolidação por endereço da última rodada de cada produto. */
-function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireSupervisor_(u);const inv=activeInventory_();const base=inventoryBase_(inv.inventario_id),counts=table_('CONTAGENS').filter(x=>x.inventario_id===inv.inventario_id),rounds=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id),results=resultadosAtivos_().filter(x=>x.inventario_id===inv.inventario_id);
+/** Dashboard disponível para supervisor, administrador e espectador. Consolidação por endereço da última rodada de cada produto. */
+function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireDashboard_(u);const inv=activeInventory_();const base=inventoryBase_(inv.inventario_id),counts=table_('CONTAGENS').filter(x=>x.inventario_id===inv.inventario_id),rounds=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id),results=resultadosAtivos_().filter(x=>x.inventario_id===inv.inventario_id);
   const latestRound=new Map();
   for(const r of rounds){const k=r.centro+'|'+r.deposito,old=latestRound.get(k);if(!old||Number(r.numero)>Number(old.numero))latestRound.set(k,r);}
   const divergentesPorRodada=new Map(),rodadasPorSetor=new Map();
@@ -998,7 +1000,7 @@ function listarUsuarios(d){const u=auth_(d.token);requireAdmin_(u);return table_
 function cadastrarUsuario(d){return withLock_(()=>{
   const u=auth_(d.token);requireAdmin_(u);const data=d.usuario||{},username=norm_(data.usuario),name=str_(data.nome),role=norm_(data.perfil),pass=str_(data.senha);
   if(!/^[A-Z0-9._-]{3,40}$/.test(username))throw Error('Usuário: use 3 a 40 caracteres (letras, números, ponto, _ ou -).');
-  if(name.length<2)throw Error('Nome obrigatório.');if(!['APONTADOR','SUPERVISOR','ADMIN'].includes(role))throw Error('Perfil inválido.');if(pass.length<10)throw Error('Senha inicial deve ter ao menos dez caracteres.');
+  if(name.length<2)throw Error('Nome obrigatório.');if(!['APONTADOR','SUPERVISOR','ADMIN','ESPECTADOR'].includes(role))throw Error('Perfil inválido.');if(pass.length<10)throw Error('Senha inicial deve ter ao menos dez caracteres.');
   if(table_('USUARIOS').some(x=>x.usuario===username))throw Error('Usuário já cadastrado.');
   const salt=random_();appendMany_('USUARIOS',[[uuid_(),username,name,role,'SIM',salt,passHash_(pass,salt),iso_()]]);
   writeAudit_(u.usuario,'USUARIO_CRIADO','USUARIO',username,{perfil:role});return {ok:true};
