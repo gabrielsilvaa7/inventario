@@ -489,14 +489,18 @@ function gaugeArc(start,end){
   return 'M '+a.x.toFixed(2)+' '+a.y.toFixed(2)+' A 95 95 0 0 1 '+b.x.toFixed(2)+' '+b.y.toFixed(2);
 }
 function drawGauge(prefix,percentual){
-  // Ponteiro e faixas compartilham a mesma escala visual de 0 a 100%.
+  // Evita falha se uma página antiga ainda estiver em cache durante a atualização.
+  const zones=[{name:'Low',start:0,end:35},{name:'Mid',start:35,end:65},{name:'High',start:65,end:100}];
+  const parts=zones.map(zone=>$(prefix+'Zone'+zone.name)),needle=$(prefix+'Needle');
+  if(!needle||parts.some(element=>!element))return;
   const pct=Math.max(0,Math.min(100,Number(percentual)||0));
-  for(const zone of [{name:'Low',start:0,end:35},{name:'Mid',start:35,end:65},{name:'High',start:65,end:100}]){
-    $(prefix+'Zone'+zone.name).setAttribute('d',gaugeArc(zone.start,Math.min(pct,zone.end)));
+  for(let i=0;i<zones.length;i++){
+    const zone=zones[i];
+    parts[i].setAttribute('d',gaugeArc(zone.start,Math.min(pct,zone.end)));
   }
   const tip=gaugePoint(pct,75);
-  $(prefix+'Needle').setAttribute('x2',tip.x.toFixed(2));
-  $(prefix+'Needle').setAttribute('y2',tip.y.toFixed(2));
+  needle.setAttribute('x2',tip.x.toFixed(2));
+  needle.setAttribute('y2',tip.y.toFixed(2));
 }
 function paintGauge(progresso){
   const data=progresso||{total:0,contados:0,percentual:0};
