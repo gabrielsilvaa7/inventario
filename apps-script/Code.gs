@@ -562,8 +562,9 @@ function metricasProdutos_(base,contagens,resultados){
   return {...progresso,batendo,divergentes,etiquetas:contarEtiquetas_(contagens)};
 }
 
-/** Acuracidade de estoque = somatório físico / somatório SAP da seleção.
- * Saldo SAP inclui TODOS os produtos do centro/depósito/código pesquisado.
+/** Acuracidade Total: físico válido / SAP de todo o escopo pesquisado.
+ * Acuracidade Parcial: físico válido / SAP dos mesmos itens já apontados.
+ * Ambas respeitam a última rodada válida de cada SKU.
  * Produtos sem apontamento contribuem com zero físico; itens com SAP zero ainda
  * contribuem com o apontamento (se o SAP total do escopo for positivo).
  * Cada SKU usa apenas a última rodada à qual pertence. Quando uma recontagem
@@ -605,7 +606,8 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
     else if(n===item.numero)item.quantidade+=q;
   }
   let quantidadeSap=0,quantidadeContada=0,produtosApontados=0,semSaldoSap=0;
-  const unidades=new Set();
+  let quantidadeSapParcial=0,quantidadeContadaParcial=0,semSaldoSapParcial=0;
+  const unidades=new Set(),unidadesParcial=new Set();
   for(const p of selecionados){
     const sap=Number(p.quantidade_sap);
     if(!Number.isFinite(sap))throw Error('Quantidade SAP inválida na base do inventário: '+str_(p.codigo));
@@ -618,6 +620,10 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
       &&alvosPorSetor.get(setor)?.has(str_(p.codigo));
     if(fisico&&(!deveRecontar||fisico.numero===Number(rodada.numero))){
       quantidadeContada+=fisico.quantidade;
+      quantidadeContadaParcial+=fisico.quantidade;
+      quantidadeSapParcial+=sap;
+      unidadesParcial.add(norm_(p.um));
+      if(sap<=0)semSaldoSapParcial++;
       produtosApontados++;
     }
   }
@@ -627,7 +633,17 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
     quantidade_sap:Math.round(quantidadeSap*1000)/1000,
     quantidade_contada:Math.round(quantidadeContada*1000)/1000,
     produtos_base:selecionados.length,produtos_apontados:produtosApontados,
-    sem_saldo_sap:semSaldoSap,unidades_mistas:unidades.size>1
+    sem_saldo_sap:semSaldoSap,unidades_mistas:unidades.size>1,
+    // Parcial: exatamente os mesmos produtos no numerador e denominador;
+    // produtos que aguardam nova rodada não participam até novo apontamento.
+    parcial:{
+      percentual:produtosApontados>0&&quantidadeSapParcial>0
+        ?Math.round(quantidadeContadaParcial/quantidadeSapParcial*1000)/10:null,
+      quantidade_sap:Math.round(quantidadeSapParcial*1000)/1000,
+      quantidade_contada:Math.round(quantidadeContadaParcial*1000)/1000,
+      produtos_apontados:produtosApontados,
+      sem_saldo_sap:semSaldoSapParcial,unidades_mistas:unidadesParcial.size>1
+    }
   };
 }
 

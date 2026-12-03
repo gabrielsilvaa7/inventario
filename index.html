@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#152339">
   <meta name="robots" content="noindex,nofollow">
   <title>Sistema de Inventário | Controle Físico</title>
-  <link rel="stylesheet" href="styles.css?v=6403acb640bc6380801b323a644c41c3fb86c278">
+  <link rel="stylesheet" href="styles.css?v=f1da19252c10c0615920fa76e7cb776811de7d8f">
 </head>
 <body>
   <iframe id="scriptBridge" title="Canal protegido do backend" class="bridge" referrerpolicy="no-referrer" aria-hidden="true"></iframe>
@@ -119,9 +119,28 @@
               <div class="gauge-scale" aria-label="Faixas de progresso"><span><i class="gauge-key low"></i>0–35%</span><span><i class="gauge-key mid"></i>35–65%</span><span><i class="gauge-key high"></i>65–100%</span></div>
             </div>
           </article>
+          <article class="panel gauge-panel stock-accuracy-panel stock-accuracy-partial-panel" aria-labelledby="stockAccuracyPartialTitle">
+            <div class="gauge-intro">
+              <h3 id="stockAccuracyPartialTitle">Acuracidade Parcial</h3>
+              <span id="stockAccuracyPartialScope" class="tiny">Centro selecionado</span>
+            </div>
+            <div class="gauge-visual" aria-live="polite">
+              <svg viewBox="0 0 240 138" class="gauge-svg" aria-hidden="true">
+                <path d="M 25 116 A 95 95 0 0 1 215 116" class="gauge-track" fill="none" stroke-width="20" stroke-linecap="round"></path>
+                <path id="stockAccuracyPartialZoneLow" class="gauge-segment low" d="" stroke-width="19" fill="none"></path>
+                <path id="stockAccuracyPartialZoneMid" class="gauge-segment mid" d="" stroke-width="19" fill="none"></path>
+                <path id="stockAccuracyPartialZoneHigh" class="gauge-segment high" d="" stroke-width="19" fill="none"></path>
+                <line id="stockAccuracyPartialNeedle" class="gauge-needle" x1="120" y1="116" x2="26" y2="116" stroke-width="3.8" stroke-linecap="round"></line>
+                <circle cx="120" cy="116" r="7.5" class="gauge-hub"></circle>
+              </svg>
+              <div class="gauge-number"><strong id="stockAccuracyPartialPercent">—</strong><span id="stockAccuracyPartialState">Aguardando apontamentos</span></div>
+              <div class="gauge-scale" aria-label="Faixas da acuracidade parcial"><span><i class="gauge-key low"></i>0–35%</span><span><i class="gauge-key mid"></i>35–65%</span><span><i class="gauge-key high"></i>65–100%</span></div>
+            </div>
+            <span id="stockAccuracyPartialWarning" class="tiny" hidden></span>
+          </article>
           <article class="panel gauge-panel stock-accuracy-panel" aria-labelledby="stockAccuracyTitle">
             <div class="gauge-intro">
-              <h3 id="stockAccuracyTitle">Acuracidade de Estoque</h3>
+              <h3 id="stockAccuracyTitle">Acuracidade Total</h3>
               <span id="stockAccuracyScope" class="tiny">Centro selecionado</span>
             </div>
             <div class="gauge-visual" aria-live="polite">
@@ -134,7 +153,7 @@
                 <circle cx="120" cy="116" r="7.5" class="gauge-hub"></circle>
               </svg>
               <div class="gauge-number"><strong id="stockAccuracyPercent">—</strong><span id="stockAccuracyState">Sem contagens</span></div>
-              <div class="gauge-scale" aria-label="Faixas do velocímetro de acuracidade"><span><i class="gauge-key low"></i>0–35%</span><span><i class="gauge-key mid"></i>35–65%</span><span><i class="gauge-key high"></i>65–100%</span></div>
+              <div class="gauge-scale" aria-label="Faixas da acuracidade total"><span><i class="gauge-key low"></i>0–35%</span><span><i class="gauge-key mid"></i>35–65%</span><span><i class="gauge-key high"></i>65–100%</span></div>
             </div>
             <span id="stockAccuracyWarning" class="tiny" hidden></span>
           </article>
@@ -255,6 +274,6 @@
     <p id="sectorNoExports" class="hint" hidden>Nenhum arquivo disponível ainda.</p>
     <div class="round-dialog-actions"><button type="button" class="btn secondary" id="sectorResultClose">Fechar</button></div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=e586563df47838371da9c40f604123d60692b19b"></script>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=c7a1dfbed83053cb24b2b55dae243f0103f647e6"></script>
 </body>
 </html>

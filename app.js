@@ -568,33 +568,41 @@ async function exportarRecontagem(numeroRodada,button){
 /** Razão entre físico e SAP de todo o escopo filtrado.
  * A API define a rodada válida de cada produto, sem acumular recontagens.
  */
+/** Dois indicadores, uma mesma seleção e uma mesma regra de rodada.
+ * Parcial: SAP apenas dos itens com apontamento válido.
+ * Total: SAP de todos os itens do escopo.
+ */
 function paintStockAccuracy(data){
   const a=data||{},center=$('dashboardCenter').value,depot=$('dashboardDepot').value;
   const codeFilter=$('filterCode').value.trim(),search=$('dashboardQuery').value.trim();
-  $('stockAccuracyScope').textContent=center
-    ?'Centro '+center+(depot?' · Depósito '+depot:' · Todos os depósitos')
-      +(codeFilter?' · Código '+codeFilter:'')+(search?' · Busca '+search:'')
-    :'Selecione um centro';
-  const percentual=Number(a.percentual),totalSap=Number(a.quantidade_sap),totalItens=Number(a.produtos_base);
-  const apiDesatualizada=a.percentual!==undefined&&a.produtos_base===undefined;
-  const valid=!apiDesatualizada&&totalItens>0&&totalSap>0&&a.percentual!==null
-    &&a.percentual!==undefined&&Number.isFinite(percentual);
-  $('stockAccuracyPercent').textContent=valid?percentual.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
-  $('stockAccuracyState').textContent=apiDesatualizada?'Atualize o Apps Script'
-    :!totalItens?'Nenhum produto no filtro'
-    :!(totalSap>0)?'SAP total não positivo'
-    :Number(a.produtos_apontados)===0?'Sem apontamentos'
-    :percentual>100?'Acima do SAP'
-    :percentual<100?'Abaixo do SAP':'Igual ao SAP';
-  drawGauge('stockAccuracy',valid?percentual:0);
-  const warnings=[];
-  if(a.unidades_mistas)warnings.push('UMs diferentes: total indicativo');
-  if(Number(a.sem_saldo_sap)>0)warnings.push('Itens com SAP zero ou negativo incluídos no total');
-  $('stockAccuracyWarning').textContent=warnings.join(' · ');
-  $('stockAccuracyWarning').hidden=!warnings.length;
+  const scope=center?'Centro '+center+(depot?' · Depósito '+depot:' · Todos os depósitos')
+    +(codeFilter?' · Código '+codeFilter:'')+(search?' · Busca '+search:''):'Selecione um centro';
+  const render=(prefix,values,partial)=>{
+    const v=values||{},percent=Number(v.percentual),sap=Number(v.quantidade_sap);
+    const produtos=Number(partial?v.produtos_apontados:v.produtos_base)||0;
+    const outdated=!values||v.percentual===undefined
+      ||(!partial&&v.produtos_base===undefined);
+    const valid=!outdated&&produtos>0&&sap>0&&v.percentual!==null&&Number.isFinite(percent);
+    $(prefix+'Scope').textContent=scope;
+    $(prefix+'Percent').textContent=valid
+      ?percent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
+    $(prefix+'State').textContent=outdated?'Atualize o Apps Script'
+      :!produtos?(partial?'Sem apontamentos válidos':'Nenhum produto no filtro')
+      :!(sap>0)?'SAP total não positivo'
+      :Number(v.produtos_apontados)===0?'Sem apontamentos'
+      :percent>100?'Acima do SAP':percent<100?'Abaixo do SAP':'Igual ao SAP';
+    drawGauge(prefix,valid?percent:0);
+    const warnings=[];
+    if(v.unidades_mistas)warnings.push('UMs diferentes: total indicativo');
+    if(Number(v.sem_saldo_sap)>0)warnings.push('Itens com SAP zero ou negativo incluídos no total');
+    $(prefix+'Warning').textContent=warnings.join(' · ');
+    $(prefix+'Warning').hidden=!warnings.length;
+  };
+  render('stockAccuracyPartial',a.parcial,true);
+  render('stockAccuracy',a,false);
 }
 
-/** Os cards e o velocímetro SEMPRE recebem exatamente o mesmo escopo do centro/depósito. */
+/** Os cards e os três velocímetros recebem o mesmo escopo de centro/depósito. */
 function paintScopedIndicators(metricas){
   const m=metricas||{total:0,contados:0,batendo:0,divergentes:0,percentual:0};
   const cards=[
@@ -771,8 +779,7 @@ function followupLoading(active){
   $('progressOverview').setAttribute('aria-busy',String(active));
   $('followupBody').setAttribute('aria-busy',String(active));
   $('stats').setAttribute('aria-busy',String(active));
-  document.querySelector('.gauge-panel').setAttribute('aria-busy',String(active));
-  document.querySelector('.stock-accuracy-panel').setAttribute('aria-busy',String(active));
+  document.querySelectorAll('.dashboard-gauges .gauge-panel').forEach(panel=>panel.setAttribute('aria-busy',String(active)));
 }
 async function refreshFollowup(){
   if(!canSupervise())return;
