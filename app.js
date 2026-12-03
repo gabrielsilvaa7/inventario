@@ -593,7 +593,6 @@ function paintStockAccuracy(data){
       :percent>100?'Acima do SAP':percent<100?'Abaixo do SAP':'Igual ao SAP';
     drawGauge(prefix,valid?percent:0);
     const warnings=[];
-    if(Number(v.sem_saldo_sap)>0)warnings.push('Itens com SAP zero ou negativo incluídos no total');
     $(prefix+'Warning').textContent=warnings.join(' · ');
     $(prefix+'Warning').hidden=!warnings.length;
   };
