@@ -460,7 +460,10 @@ function filtrarAcompanhamento(d){
   exigirSemLimpeza_();
   const u=auth_(d.token);requireDashboard_(u);
   const inv=activeInventory_(),f=d.acompanhamento||{},centro=str_(f.centro),deposito=str_(f.deposito);
-  if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[],[],f)}};
+  if(!centro){
+    if(d.detalhamento_financeiro)throw Error('Selecione um centro para consultar as divergências financeiras.');
+    return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[],[],f)}};
+  }
   // Consulta leve: 11 colunas, incluindo quantidade, valor e moeda SAP.
   const sheet=sh_('BASE_ESTOQUE'),last=sheet.getLastRow();
   const rows=last>1?sheet.getRange(2,1,last-1,11).getValues():[];
@@ -471,6 +474,26 @@ function filtrarAcompanhamento(d){
   const contagens=table_('CONTAGENS').filter(c=>c.inventario_id===inv.inventario_id&&str_(c.centro)===centro&&(!deposito||str_(c.deposito)===deposito));
   const resultados=resultadosAtivos_().filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
   const rodadas=table_('RODADAS').filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
+  // Detalhamento financeiro somente sob demanda (ao clicar em Excedentes/Faltas).
+  // Reutiliza a rota já autorizada pelo Bridge e limita o retorno a 40 materiais.
+  if(d.detalhamento_financeiro){
+    const tipo=norm_(d.detalhamento_financeiro.tipo);
+    if(!['EXCEDENTE','FALTA'].includes(tipo))throw Error('Tipo de divergência financeira inválido.');
+    const paginaSolicitada=Number(d.detalhamento_financeiro.pagina||1);
+    if(!Number.isSafeInteger(paginaSolicitada)||paginaSolicitada<1)throw Error('Página financeira inválida.');
+    const financeiro=acuracidadeEstoque_(itens,contagens,rodadas,resultados,{...f,detalhar_financeiro:true}).financeira;
+    const itensTipo=financeiro.status==='OK'?financeiro.divergencias
+      .filter(x=>tipo==='EXCEDENTE'?x.diferenca>0:x.diferenca<0):[];
+    const limite=40,total=itensTipo.length,total_paginas=Math.max(1,Math.ceil(total/limite));
+    const pagina=Math.min(paginaSolicitada,total_paginas);
+    const inicio=(pagina-1)*limite;
+    return {financeiro_detalhes:{
+      tipo,status:financeiro.status,moeda:financeiro.moeda,centro,deposito,
+      total,pagina,total_paginas,
+      valor_total:tipo==='EXCEDENTE'?financeiro.excedentes:financeiro.faltas,
+      itens:itensTipo.slice(inicio,inicio+limite)
+    }};
+  }
   return {...acompanharProdutos_(itens,contagens,resultados,rodadas,f),
     metricas:{...metricasProdutos_(itens,contagens,resultados),acuracidade:acuracidadeEstoque_(itens,contagens,rodadas,resultados,f)}};
 }
@@ -670,9 +693,12 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
           financeiro.excedentes+=Math.max(0,diferenca);
           financeiro.faltas+=Math.min(0,diferenca);
           financeiro.avaliados++;
-          if(diferenca!==0)financeiro.divergencias.push({
+          if(diferenca!==0&&f.detalhar_financeiro)financeiro.divergencias.push({
             codigo:str_(p.codigo),descricao:str_(p.descricao),centro:str_(p.centro),
-            deposito:str_(p.deposito),diferenca
+            deposito:str_(p.deposito),um:str_(p.um),
+            quantidade_sap:sap,quantidade_fisica:fisico.quantidade,
+            diferenca_quantidade:fisico.quantidade-sap,
+            preco_unitario:valor/sap,valor_sap:valor,valor_fisico:valorFisico,diferenca
           });
         }
       }
@@ -701,9 +727,9 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
     excedentes:moedaUnica?dinheiro(financeiro.excedentes):null,
     faltas:moedaUnica?dinheiro(financeiro.faltas):null,
     divergencia_bruta:moedaUnica?dinheiro(financeiro.excedentes-financeiro.faltas):null,
-    divergencias:moedaUnica?financeiro.divergencias
+    divergencias:moedaUnica&&f.detalhar_financeiro?financeiro.divergencias
       .sort((a,b)=>Math.abs(b.diferenca)-Math.abs(a.diferenca))
-      .slice(0,12).map(x=>({...x,diferenca:dinheiro(x.diferenca)})):[]
+      .map(x=>({...x,diferenca:dinheiro(x.diferenca)})):[]
   };
   return {
     financeira,
