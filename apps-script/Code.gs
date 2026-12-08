@@ -655,7 +655,7 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
       // Saldo SAP zero/negativo, preço ausente ou valor inválido não permitem
       // valoração segura do excedente: excluir e sinalizar no dashboard.
       if(valorRaw===undefined||valorRaw===null||str_(valorRaw)===''
-        ||!Number.isFinite(valor)||valor<0||sap<=0||!moeda||!/^[A-Z]{3}$/.test(moeda)){
+        ||!Number.isFinite(valor)||valor<=0||sap<=0||!moeda||!/^[A-Z]{3}$/.test(moeda)){
         financeiro.sem_preco++;
       }else{
         const valorFisico=fisico.quantidade*(valor/sap);
