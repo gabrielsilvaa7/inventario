@@ -509,7 +509,7 @@ function saveCount(event){
       ['Produto',p.codigo+' — '+p.descricao],['Centro / Depósito',d.centro+' / '+d.deposito],
       ['Rodada',String(p.rodada_numero)+'ª'],['Rua',d.rua||'—'],['Zona',d.zona||'—'],
       ['Posição',d.posicao||'—'],['Palete',d.palete||'—'],
-      ['Unidade de Medida',d.um],['Quantidade física',d.quantidade+' '+d.um]
+      ['Unidade de Medida',d.um],['Quantidade física',num(Number(d.quantidade.replace(',','.')))+' '+d.um]
     ];
     $('countConfirmDetails').innerHTML=fields.map(([name,value])=>
       '<div class="count-confirm-field"><span>'+safe(name)+'</span><strong>'+safe(value)+'</strong></div>'
@@ -535,7 +535,7 @@ async function confirmarContagem(){
     const saved=await api('salvarContagem',{...d,request_id:state.requestId},180000);
     $('lastSaved').hidden=false;
     $('lastSaved').textContent=(saved.duplicado?'Ficha já registrada.':'Ficha registrada!')
-      +' Etiqueta '+d.etiqueta+' · Produto '+d.codigo+' · '+d.quantidade+' '+d.um
+      +' Etiqueta '+d.etiqueta+' · Produto '+d.codigo+' · '+num(Number(d.quantidade.replace(',','.')))+' '+d.um
       +(d.posicao?' · Posição '+d.posicao:'');
     state.dashboard=null;state.requestId=null;pendingCount=null;
     $('countConfirmDialog').close();
