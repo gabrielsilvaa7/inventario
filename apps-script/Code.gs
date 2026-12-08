@@ -105,7 +105,7 @@ function decimalContagem_(raw,label){
     if(!Number.isFinite(raw)||raw<0)throw Error(label+' inválida. Use somente números e vírgula decimal.');
     return raw; // Compatibilidade com integrações que enviam JSON numérico.
   }
-  const v=str_(raw);
+  const v=String(raw===undefined||raw===null?'':raw);
   if(!/^\d+(?:,\d+)?$/.test(v))
     throw Error(label+' inválida. Digite apenas números e, se necessário, uma única vírgula decimal. Não use ponto ou separador de milhar.');
   const n=Number(v.replace(',','.'));
