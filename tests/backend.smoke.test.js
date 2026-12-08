@@ -723,7 +723,11 @@ assert.equal(fin.faltas,-200);
 assert.equal(fin.divergencia_bruta,400);
 assert.equal(fin.sem_apontamento,1);
 assert.equal(fin.sem_preco,1,'SAP zero com físico positivo não deve ser precificado arbitrariamente');
-assert.equal(fin.divergencias.length,2);
+assert.equal(fin.divergencias.length,0,'Não enviar detalhes de materiais ao Dashboard antes do clique');
+const finDetalhes=env.acuracidadeEstoque_(finBase,finCounts,finRound,[],{detalhar_financeiro:true}).financeira;
+assert.equal(finDetalhes.divergencias.length,2,'Detalhes sob demanda incluem faltas e excedentes');
+assert.equal(finDetalhes.divergencias[0].preco_unitario,10);
+assert.equal(finDetalhes.divergencias[0].quantidade_fisica,120);
 assert.equal(env.acuracidadeEstoque_(finBase,finCounts,finRound,[],{codigo:'FA'}).financeira.net_percentual,120,
  'Net por material pode exceder 100%');
 assert.equal(env.acuracidadeEstoque_(finBase,finCounts,finRound,[],{codigo:'FB'}).financeira.net_percentual,80,
@@ -757,6 +761,48 @@ assert.equal(recountedFin.pendentes_recontagem,0);
 const finLive=env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.financeira;
 assert.equal(finLive.moeda,'BRL');
 assert(finLive.produtos_avaliados>0,'Endpoint leve deve possuir informações monetárias');
+// O detalhe está protegido pela mesma autenticação do Dashboard.
+const finScope={centro:'1025',deposito:'1'};
+const devExc=env.filtrarAcompanhamento({
+  token,acompanhamento:finScope,detalhamento_financeiro:{tipo:'EXCEDENTE',pagina:1}
+}).financeiro_detalhes;
+assert.equal(devExc.tipo,'EXCEDENTE');
+assert.equal(devExc.pagina,1);
+assert(devExc.itens.every(x=>x.diferenca>0));
+assert.equal(devExc.total_paginas,Math.max(1,Math.ceil(devExc.total/40)));
+assert(devExc.itens.length<=40);
+assert(devExc.itens.every(x=>x.preco_unitario>0&&x.quantidade_sap>0));
+const devFal=env.filtrarAcompanhamento({
+  token:espectador,acompanhamento:finScope,detalhamento_financeiro:{tipo:'FALTA',pagina:1}
+}).financeiro_detalhes;
+assert.equal(devFal.tipo,'FALTA','O Espectador usa somente a consulta autorizada do Dashboard');
+assert(devFal.itens.every(x=>x.diferenca<0));
+assert.equal(env.filtrarAcompanhamento({
+  token,acompanhamento:finScope,detalhamento_financeiro:{tipo:'EXCEDENTE',pagina:999}
+}).financeiro_detalhes.pagina,devExc.total_paginas,'Página fora do intervalo é ajustada');
+fail(()=>env.filtrarAcompanhamento({
+  token,acompanhamento:finScope,detalhamento_financeiro:{tipo:'INDEFINIDO',pagina:1}
+}),/Tipo de divergência/);
+fail(()=>env.filtrarAcompanhamento({
+  token,acompanhamento:finScope,detalhamento_financeiro:{tipo:'EXCEDENTE',pagina:-1}
+}),/Página financeira/);
+fail(()=>env.filtrarAcompanhamento({
+  token:'token-invalido',acompanhamento:finScope,detalhamento_financeiro:{tipo:'EXCEDENTE',pagina:1}
+}),/Sessão|Token|inválid|expirad/i);
+// Sem limite artificial de 12 itens: modal pode paginar listas grandes.
+const manyFinanceBase=Array.from({length:47},(_,i)=>({
+  codigo:'F'+i,descricao:'SKU '+i,centro:'1025',deposito:'1',um:'UN',
+  quantidade_sap:10,valor_sap:100,moeda:'BRL'
+}));
+const manyFinanceCounts=manyFinanceBase.map(x=>({
+  codigo:x.codigo,centro:x.centro,deposito:x.deposito,rodada_id:'f1',quantidade:11
+}));
+const manyFinance=env.acuracidadeEstoque_(
+  manyFinanceBase,manyFinanceCounts,finRound,[],{detalhar_financeiro:true}
+).financeira;
+assert.equal(manyFinance.divergencias.length,47);
+assert.equal(manyFinance.divergencias[0].diferenca,10);
+
 
 env.sair({token});fail(()=>env.sessaoAtual({token}),/expirada|inválida/);
 console.log('OK: UMs distintas de toda a base, seleção obrigatória e validação contra a UM SAP; testes de contagem, etiquetas, recontagens, relatórios e inventário preservados.');
