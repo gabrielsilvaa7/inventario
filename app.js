@@ -4,6 +4,58 @@ const $=id=>document.getElementById(id);
 const state={bridgeWindow:null,bridgeOrigin:'',channel:'',ready:false,pending:new Map(),token:sessionStorage.getItem('inventario_session')||'',usuario:null,context:null,product:null,dashboard:null,requestId:null,tab:'contagem',productPage:1,suggestionSequence:0,suggestionTimer:null,suggestions:[],suggestionActive:-1,catalogCache:new Map(),catalogPending:new Map(),catalogUnsupported:false,catalogSignature:'',dashboardLoading:false,dashboardQueued:'',followupSeq:0,followupTimer:null,sapBusy:false,sapPreview:null,counterPermissions:[],counterPermissionsLoading:false,supervisionCenter:'',unidadesMedida:[]};
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(Number(v)||0);
+/** Padrão brasileiro para apresentação: datas DD/MM/AAAA, sem mudanças no armazenamento ISO. */
+function formatarDatasBR_(valor){
+  return String(valor??'').replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,(_,ano,mes,dia)=>dia+'/'+mes+'/'+ano);
+}
+/** Formato de digitação DD/MM/AAAA -> data ISO enviada à API. */
+function dataContagemISO_(valor){
+  const match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(valor??'').trim());
+  if(!match)throw Error('Informe a data da contagem no formato DD/MM/AAAA.');
+  const dia=Number(match[1]),mes=Number(match[2]),ano=Number(match[3]);
+  const iso=match[3]+'-'+match[2]+'-'+match[1];
+  const date=new Date(iso+'T00:00:00Z');
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==iso||ano<1000||mes<1||mes>12||dia<1)
+    throw Error('Data da contagem inválida. Use DD/MM/AAAA.');
+  return iso;
+}
+/** A quantidade em edição aceita apenas números e uma vírgula; o valor final
+ * deve ter dígitos dos dois lados da vírgula (sem ponto, sinais ou espaços).
+ */
+function quantidadeEmEdicaoValida_(valor){return /^\d*(?:,\d*)?$/.test(String(valor??''));}
+function quantidadeFinalValida_(valor){return /^\d+(?:,\d+)?$/.test(String(valor??''));}
+let quantidadeAceita_='';
+function registrarQuantidadeAceita_(){
+  const campo=$('quantity');
+  if(quantidadeEmEdicaoValida_(campo.value)){quantidadeAceita_=campo.value;return;}
+  campo.value=quantidadeAceita_;
+}
+function impedirCaractereQuantidade_(event){
+  if(event.isComposing||event.inputType==='deleteContentBackward'||event.inputType==='deleteContentForward')return;
+  if(typeof event.data!=='string')return;
+  const input=event.currentTarget;
+  const inicio=input.selectionStart??input.value.length,fim=input.selectionEnd??inicio;
+  const proposta=input.value.slice(0,inicio)+event.data+input.value.slice(fim);
+  if(!quantidadeEmEdicaoValida_(proposta))event.preventDefault();
+}
+function impedirColagemQuantidade_(event){
+  const texto=event.clipboardData?.getData('text')??'';
+  const input=event.currentTarget;
+  const inicio=input.selectionStart??input.value.length,fim=input.selectionEnd??inicio;
+  const proposta=input.value.slice(0,inicio)+texto+input.value.slice(fim);
+  if(!quantidadeEmEdicaoValida_(proposta)){
+    event.preventDefault();
+    toast('Quantidade: use somente números e vírgula decimal, sem ponto de milhar.','error');
+  }
+}
+/** Máscara de data na digitação (inclusive colagem) para DD/MM/AAAA. */
+function atualizarMascaraData_(event){
+  const campo=event.currentTarget,digitos=campo.value.replace(/\D/g,'').slice(0,8);
+  campo.value=digitos.slice(0,2)
+    +(digitos.length>2?'/'+digitos.slice(2,4):'')
+    +(digitos.length>4?'/'+digitos.slice(4):'');
+}
+
 const rotuloPerfil_=perfil=>({CONTADOR:'Apontador',APONTADOR:'Apontador',SUPERVISOR:'Supervisor',ADMIN:'Administrador',ESPECTADOR:'Espectador'}[String(perfil)]||String(perfil));
 const random=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
 function toast(msg,type=''){const t=$('toast');t.textContent=msg;t.className='toast '+type;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,6000);}
@@ -413,15 +465,18 @@ function lerDadosContagem(){
     rua:$('rua').value.trim(),zona:$('zona').value.trim(),
     posicao:$('posicao').value.trim().toUpperCase(),palete:$('palete').value.trim(),
     quantidade:$('quantity').value.trim(),um:$('countUm').value,
-    data_contagem:$('countDate').value,
+    data_contagem:dataContagemISO_($('countDate').value),
     primeiro_conferente:$('firstChecker').value.trim(),segundo_conferente:$('secondChecker').value.trim(),
     etiqueta:$('countTag').value.trim()};
   const expectedUm=String(produto.um||'').trim().toUpperCase();
   if(!d.um)throw Error('Selecione a Unidade de Medida.');
   if(!expectedUm||d.um!==expectedUm)
     throw Error('A unidade escolhida deve ser '+(expectedUm||'a unidade cadastrada no SAP')+' para este produto.');
-  const qty=d.quantidade.includes(',')?d.quantidade.replace(/\./g,'').replace(',','.'):d.quantidade;
-  if(!/^(\d+(\.\d+)?)$/.test(qty))throw Error('Quantidade inválida. Use número positivo ou zero.');
+  if(!quantidadeFinalValida_(d.quantidade))
+    throw Error('Quantidade inválida. Digite somente números e, se necessário, uma vírgula decimal. Não use ponto de milhar.');
+  const qty=Number(d.quantidade.replace(',','.'));
+  if(!Number.isFinite(qty))throw Error('Quantidade inválida.');
+
   if(Number(qty)>0&&['rua','zona','posicao','palete'].some(k=>!d[k]))
     throw Error('Informe Rua, Zona, Posição e Palete.');
   if(d.posicao&&!/^[A-Z0-9]{1,24}$/.test(d.posicao))
@@ -436,7 +491,7 @@ function lerDadosContagem(){
     throw Error('Informe o nome dos dois conferentes.');
   if(d.primeiro_conferente.toLocaleUpperCase('pt-BR')===d.segundo_conferente.toLocaleUpperCase('pt-BR'))
     throw Error('Informe dois conferentes distintos.');
-  d.quantidade=qty;
+  // Preserva a vírgula na comunicação com o Apps Script, que valida novamente.
   return {data:d,product:{...produto}};
 }
 function saveCount(event){
@@ -449,12 +504,12 @@ function saveCount(event){
     $('posicao').value=d.posicao;
     const fields=[
       ['Apontador',state.usuario?.nome||'—'],['Nº da etiqueta',d.etiqueta],
-      ['Data da contagem',d.data_contagem.split('-').reverse().join('/')],
+      ['Data da contagem',formatarDatasBR_(d.data_contagem)],
       ['1º Conferente',d.primeiro_conferente],['2º Conferente',d.segundo_conferente],
       ['Produto',p.codigo+' — '+p.descricao],['Centro / Depósito',d.centro+' / '+d.deposito],
       ['Rodada',String(p.rodada_numero)+'ª'],['Rua',d.rua||'—'],['Zona',d.zona||'—'],
       ['Posição',d.posicao||'—'],['Palete',d.palete||'—'],
-      ['Unidade de Medida',d.um],['Quantidade física',d.quantidade+' '+d.um]
+      ['Unidade de Medida',d.um],['Quantidade física',num(Number(d.quantidade.replace(',','.')))+' '+d.um]
     ];
     $('countConfirmDetails').innerHTML=fields.map(([name,value])=>
       '<div class="count-confirm-field"><span>'+safe(name)+'</span><strong>'+safe(value)+'</strong></div>'
@@ -480,11 +535,11 @@ async function confirmarContagem(){
     const saved=await api('salvarContagem',{...d,request_id:state.requestId},180000);
     $('lastSaved').hidden=false;
     $('lastSaved').textContent=(saved.duplicado?'Ficha já registrada.':'Ficha registrada!')
-      +' Etiqueta '+d.etiqueta+' · Produto '+d.codigo+' · '+d.quantidade+' '+d.um
+      +' Etiqueta '+d.etiqueta+' · Produto '+d.codigo+' · '+num(Number(d.quantidade.replace(',','.')))+' '+d.um
       +(d.posicao?' · Posição '+d.posicao:'');
     state.dashboard=null;state.requestId=null;pendingCount=null;
     $('countConfirmDialog').close();
-    $('quantity').value='';$('countTag').value='';$('countTag').focus();
+    $('quantity').value='';quantidadeAceita_='';$('countTag').value='';$('countTag').focus();
     toast(saved.duplicado?'Contagem anteriormente registrada. Nenhum lançamento duplicado.':'Ficha registrada e auditada com sucesso!','success');
   }catch(err){
     $('countConfirmStatusText').textContent='Falha no registro. Verifique o erro.';
@@ -809,7 +864,7 @@ async function exportarRelatorioInventario(tipo,centro,deposito,numero,button){
     const headers=['Apontador','1º Conferente','2º Conferente','Data da contagem','Etiqueta(s)',
       'Código','Descrição','Centro','Depósito','Rodada','Quantidade encontrada','Quantidade SAP','Diferença','Situação'];
     const rows=data.itens.map(x=>[x.apontador||x.contador,x.primeiro_conferente||'',x.segundo_conferente||'',
-      x.data_contagem||'',x.etiquetas||'',x.codigo,x.descricao,x.centro,x.deposito,x.rodada,
+      formatarDatasBR_(x.data_contagem),x.etiquetas||'',x.codigo,x.descricao,x.centro,x.deposito,x.rodada,
       x.quantidade_encontrada,x.quantidade_sap,x.diferenca,x.situacao]);
     const key=x=>String(x).replace(/[^A-Za-z0-9_-]/g,'_')||'SEM_DEP';
     const stamp=new Date().toISOString().slice(0,10).replace(/-/g,'');
@@ -1115,6 +1170,11 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>swit
 $('searchForm').addEventListener('submit',searchProduct);$('countForm').addEventListener('submit',saveCount);
 $('sectorSelect').addEventListener('change',()=>{resetProduct();$('productCode').value='';hideSuggestions();preloadCatalog();});$('productCode').addEventListener('input',()=>{resetProduct();queueSuggestions();});
 $('countForm').addEventListener('input',()=>state.requestId=null);
+$('quantity').addEventListener('beforeinput',impedirCaractereQuantidade_);
+$('quantity').addEventListener('paste',impedirColagemQuantidade_);
+$('quantity').addEventListener('drop',event=>event.preventDefault());
+$('quantity').addEventListener('input',registrarQuantidadeAceita_);
+$('countDate').addEventListener('input',atualizarMascaraData_);
 $('countUm').addEventListener('change',()=>{
   if(!state.product)return;
   const expected=String(state.product.um||'').trim().toUpperCase();
@@ -1191,5 +1251,5 @@ $('sapApplyButton').addEventListener('click',aplicarBaseSAP);
 $('exportRound2').addEventListener('click',e=>exportarRecontagem(2,e.currentTarget));
 $('exportRound3').addEventListener('click',e=>exportarRecontagem(3,e.currentTarget));
 // Data inicial no fuso local do dispositivo (sem deslocar para o dia UTC seguinte).
-$('countDate').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+$('countDate').value=formatarDatasBR_(new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10));
 initBridge();

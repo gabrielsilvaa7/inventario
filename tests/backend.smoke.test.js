@@ -67,7 +67,18 @@ assert.equal(env.decimalSAP_('1.106','SAP'),1106,'Fallback para texto brasileiro
 assert.equal(env.decimalSAP_('12.345,67','SAP'),12345.67);
 assert.equal(env.decimalSAP_(1.106,'SAP'),1.106,'Decimal real deve continuar decimal');
 assert.equal(env.decimalSAP_('1,250','SAP'),1.25);
-assert.equal(env.decimal_('1.106','Quantidade apontada'),1.106,'Parser dos apontamentos não muda');
+assert.equal(env.decimal_('1.106','Quantidade apontada'),1.106,'Parser legado de importação permanece independente');
+// Entrada de apontamento agora rejeita todo ponto e outros caracteres.
+assert.equal(env.decimalContagem_('1000','Quantidade Contada'),1000);
+assert.equal(env.decimalContagem_('1000,250','Quantidade Contada'),1000.25);
+assert.equal(env.decimalContagem_('0,5','Quantidade Contada'),0.5);
+assert.equal(env.decimalContagem_('0','Quantidade Contada'),0);
+for(const invalida of ['1.000','1.000,250','1.5','1,5,2','1 000','1/2','1e3','+100','-100','100,','', ' 100','100 ', 'ABC']){
+  fail(()=>env.decimalContagem_(invalida,'Quantidade Contada'),/Quantidade Contada inválida/);
+}
+assert.equal(env.formatarDatasBR_('2026-12-08'), '08/12/2026');
+assert.equal(env.formatarDatasBR_('2026-10-29 / 2026-11-01'),'29/10/2026 / 01/11/2026');
+
 const sapHeader=header.slice();
 const brRows=[
   ['000123','Estoque com milhar','UN','1025','1','Estoque','1.106','2.500,75','BRL','0','0','0'],
@@ -389,6 +400,9 @@ assert.equal(produtoKG.quantidade_encontrada,1.25);
 assert.equal(produtoKG.quantidade_sap,1.25);
 assert.equal(produtoKG.diferenca,0);
 assert.equal(produtoKG.rodada,1);
+assert.equal(produtoKG.data_contagem,'29/10/2026','CSV: data da contagem deve vir em DD/MM/AAAA');
+assert(primeiraPlanilha.itens.every(x=>x.data_contagem.split(' / ').every(z=>z.length===10&&z[2]==='/'&&z[5]==='/')),
+  'Nenhuma data da contagem deve sair no formato ISO no relatório');
 assert(produtoKG.contador.includes('CONTA')&&produtoKG.contador.includes('CONTB'),'Contribuidores de contagens parciais precisam estar identificados');
 assert.equal(env.painel({token}).setores.find(x=>x.deposito==='1').relatorio_final_disponivel,false);
 assert.equal(env.painel({token}).setores.find(x=>x.deposito==='1').relatorios_rodadas.length,1);
