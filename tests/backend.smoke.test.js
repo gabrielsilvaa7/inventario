@@ -695,5 +695,68 @@ assert.equal(env.table_('CONTAGENS').filter(x=>x.rodada_id===officialRound).leng
 fail(()=>env.limparDadosTeste({token,confirmacao:'APAGAR TESTES'}),/proibida/);
 assert.equal(env.table_('CONTAGENS').length,3);
 assert.equal(source.getSheetByName('Data').getLastRow(),5,'fonte SAP não deve mudar durante resets/ativação');
+
+// Acuracidade financeira NET/GROSS: compensação líquida x perda bruta.
+// O denominador usa SOMENTE os itens efetivamente contados e com custo válido.
+const finBase=[
+ {codigo:'FA',descricao:'Excedente',centro:'1025',deposito:'1',um:'UN',quantidade_sap:100,valor_sap:1000,moeda:'BRL'},
+ {codigo:'FB',descricao:'Falta',centro:'1025',deposito:'1',um:'UN',quantidade_sap:100,valor_sap:1000,moeda:'BRL'},
+ {codigo:'FC',descricao:'Sem contagem',centro:'1025',deposito:'1',um:'UN',quantidade_sap:50,valor_sap:500,moeda:'BRL'},
+ {codigo:'FZ',descricao:'SAP zero',centro:'1025',deposito:'1',um:'UN',quantidade_sap:0,valor_sap:0,moeda:'BRL'}
+];
+const finRound=[{rodada_id:'f1',numero:1,centro:'1025',deposito:'1'}];
+const finCounts=[
+ {codigo:'FA',centro:'1025',deposito:'1',rodada_id:'f1',quantidade:70},
+ {codigo:'FA',centro:'1025',deposito:'1',rodada_id:'f1',quantidade:50},
+ {codigo:'FB',centro:'1025',deposito:'1',rodada_id:'f1',quantidade:80},
+ {codigo:'FZ',centro:'1025',deposito:'1',rodada_id:'f1',quantidade:3}
+];
+const fin=env.acuracidadeEstoque_(finBase,finCounts,finRound,[]).financeira;
+assert.equal(fin.status,'OK');
+assert.equal(fin.moeda,'BRL');
+assert.equal(fin.valor_sap,2000,'Não incluir item sem contagem ou SAP zero na base financeira');
+assert.equal(fin.valor_fisico,2000);
+assert.equal(fin.net_percentual,100,'+R$200 compensa -R$200 na Net');
+assert.equal(fin.gross_percentual,80,'Gross considera R$400 de desvio bruto / R$2000');
+assert.equal(fin.excedentes,200);
+assert.equal(fin.faltas,-200);
+assert.equal(fin.divergencia_bruta,400);
+assert.equal(fin.sem_apontamento,1);
+assert.equal(fin.sem_preco,1,'SAP zero com físico positivo não deve ser precificado arbitrariamente');
+assert.equal(fin.divergencias.length,2);
+assert.equal(env.acuracidadeEstoque_(finBase,finCounts,finRound,[],{codigo:'FA'}).financeira.net_percentual,120,
+ 'Net por material pode exceder 100%');
+assert.equal(env.acuracidadeEstoque_(finBase,finCounts,finRound,[],{codigo:'FB'}).financeira.net_percentual,80,
+ 'Falta individual deve ficar abaixo de 100%');
+assert.equal(env.acuracidadeEstoque_(finBase,[],finRound,[]).financeira.status,'SEM_VALORACAO',
+ 'Nenhuma contagem não pode ser tratada como falta financeira');
+const noCost=env.acuracidadeEstoque_([{...finBase[0],valor_sap:0}],finCounts,finRound,[]).financeira;
+assert.equal(noCost.status,'SEM_VALORACAO','Preço de estoque zerado não é custo confiável');
+assert.equal(noCost.sem_preco,1);
+const mixedBase=[...finBase,{codigo:'FD',descricao:'Moeda USD',centro:'1025',deposito:'1',um:'UN',quantidade_sap:10,valor_sap:100,moeda:'USD'}];
+const mixedCounts=[...finCounts,{codigo:'FD',centro:'1025',deposito:'1',rodada_id:'f1',quantidade:10}];
+const multi=env.acuracidadeEstoque_(mixedBase,mixedCounts,finRound,[]).financeira;
+assert.equal(multi.status,'MULTIPLAS_MOEDAS','Não misturar BRL e USD');
+assert.equal(multi.net_percentual,null);
+assert.equal(multi.valor_sap,null);
+assert.equal(multi.divergencias.length,0);
+const finRound2=[...finRound,{rodada_id:'f2',numero:2,centro:'1025',deposito:'1'}];
+const finPrevResults=[{codigo:'FB',centro:'1025',deposito:'1',rodada_id:'f1',numero:1,diferenca:-20}];
+const pendingFin=env.acuracidadeEstoque_(finBase,finCounts,finRound2,finPrevResults).financeira;
+assert.equal(pendingFin.pendentes_recontagem,1,'Item da 2ª rodada sem contagem fica fora da base');
+assert.equal(pendingFin.valor_sap,1000,'Apenas FA tem contagem válida nesta etapa');
+assert.equal(pendingFin.net_percentual,120);
+assert.equal(pendingFin.gross_percentual,80);
+const recountedFin=env.acuracidadeEstoque_(finBase,
+  [...finCounts,{codigo:'FB',centro:'1025',deposito:'1',rodada_id:'f2',quantidade:100}],
+  finRound2,finPrevResults).financeira;
+assert.equal(recountedFin.net_percentual,110,'A recontagem substitui o lançamento de FB da rodada anterior');
+assert.equal(recountedFin.gross_percentual,90);
+assert.equal(recountedFin.pendentes_recontagem,0);
+// O endpoint leve também deve trazer preço e moeda (colunas 10 e 11 do snapshot).
+const finLive=env.filtrarAcompanhamento({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.financeira;
+assert.equal(finLive.moeda,'BRL');
+assert(finLive.produtos_avaliados>0,'Endpoint leve deve possuir informações monetárias');
+
 env.sair({token});fail(()=>env.sessaoAtual({token}),/expirada|inválida/);
 console.log('OK: UMs distintas de toda a base, seleção obrigatória e validação contra a UM SAP; testes de contagem, etiquetas, recontagens, relatórios e inventário preservados.');

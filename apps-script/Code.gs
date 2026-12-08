@@ -461,12 +461,13 @@ function filtrarAcompanhamento(d){
   const u=auth_(d.token);requireDashboard_(u);
   const inv=activeInventory_(),f=d.acompanhamento||{},centro=str_(f.centro),deposito=str_(f.deposito);
   if(!centro)return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[],[],f)}};
-  // Consulta leve: 9 colunas, incluindo quantidade SAP para calcular acuracidade sem outra chamada.
+  // Consulta leve: 11 colunas, incluindo quantidade, valor e moeda SAP.
   const sheet=sh_('BASE_ESTOQUE'),last=sheet.getLastRow();
-  const rows=last>1?sheet.getRange(2,1,last-1,9).getValues():[];
+  const rows=last>1?sheet.getRange(2,1,last-1,11).getValues():[];
   const itens=rows.filter(row=>str_(row[0])===str_(inv.inventario_id)&&str_(row[5])===centro&&(!deposito||str_(row[6])===deposito))
     .map(row=>({chave:str_(row[1]),codigo:str_(row[2]),descricao:str_(row[3]),
-      um:str_(row[4]),centro:str_(row[5]),deposito:str_(row[6]),quantidade_sap:row[8]}));
+      um:str_(row[4]),centro:str_(row[5]),deposito:str_(row[6]),
+      quantidade_sap:row[8],valor_sap:row[9],moeda:str_(row[10])}));
   const contagens=table_('CONTAGENS').filter(c=>c.inventario_id===inv.inventario_id&&str_(c.centro)===centro&&(!deposito||str_(c.deposito)===deposito));
   const resultados=resultadosAtivos_().filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
   const rodadas=table_('RODADAS').filter(r=>r.inventario_id===inv.inventario_id&&str_(r.centro)===centro&&(!deposito||str_(r.deposito)===deposito));
@@ -625,6 +626,10 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
     if(!item||n>item.numero)fisicoPorSku.set(chave,{numero:n,quantidade:q});
     else if(n===item.numero)item.quantidade+=q;
   }
+  // Financeiro: somente SKUs com apontamento válido da última rodada aplicável.
+  // Não tratar produto ainda não contado (ou aguardando recontagem) como falta.
+  const financeiro={moedas:new Set(),valor_sap:0,valor_fisico:0,excedentes:0,faltas:0,
+    avaliados:0,sem_preco:0,sem_apontamento:0,pendentes_recontagem:0,divergencias:[]};
   let quantidadeSap=0,quantidadeContada=0,produtosApontados=0,semSaldoSap=0;
   let quantidadeSapParcial=0,quantidadeContadaParcial=0,semSaldoSapParcial=0;
   const unidades=new Set(),unidadesParcial=new Set();
@@ -645,9 +650,63 @@ function acuracidadeEstoque_(base,contagens,rodadas,resultados,filtro){
       unidadesParcial.add(norm_(p.um));
       if(sap<=0)semSaldoSapParcial++;
       produtosApontados++;
-    }
+      const valorRaw=p.valor_sap,moeda=norm_(p.moeda);
+      const valor=Number(valorRaw);
+      // Saldo SAP zero/negativo, preço ausente ou valor inválido não permitem
+      // valoração segura do excedente: excluir e sinalizar no dashboard.
+      if(valorRaw===undefined||valorRaw===null||str_(valorRaw)===''
+        ||!Number.isFinite(valor)||valor<=0||sap<=0||!moeda||!/^[A-Z]{3}$/.test(moeda)){
+        financeiro.sem_preco++;
+      }else{
+        const valorFisico=fisico.quantidade*(valor/sap);
+        let diferenca=valorFisico-valor;
+        if(Math.abs(diferenca)<0.0000001)diferenca=0;
+        if(!Number.isFinite(valorFisico)||!Number.isFinite(diferenca)){
+          financeiro.sem_preco++;
+        }else{
+          financeiro.moedas.add(moeda);
+          financeiro.valor_sap+=valor;
+          financeiro.valor_fisico+=valorFisico;
+          financeiro.excedentes+=Math.max(0,diferenca);
+          financeiro.faltas+=Math.min(0,diferenca);
+          financeiro.avaliados++;
+          if(diferenca!==0)financeiro.divergencias.push({
+            codigo:str_(p.codigo),descricao:str_(p.descricao),centro:str_(p.centro),
+            deposito:str_(p.deposito),diferenca
+          });
+        }
+      }
+    }else if(deveRecontar)financeiro.pendentes_recontagem++;
+    else financeiro.sem_apontamento++;
   }
+  const moedas=[...financeiro.moedas].sort();
+  const moedaUnica=moedas.length===1,valorBase=financeiro.valor_sap;
+  const financeiroStatus=moedas.length>1?'MULTIPLAS_MOEDAS'
+    :!financeiro.avaliados?'SEM_VALORACAO'
+    :!(valorBase>0)?'VALOR_SAP_ZERO':'OK';
+  // Nunca agregar valores de moedas distintas. Gross pode ser negativo
+  // quando o desvio absoluto superar o valor da referência.
+  const dinheiro=n=>Math.round(n*100)/100;
+  const financeira={
+    status:financeiroStatus,moeda:moedaUnica?moedas[0]:null,moedas,
+    produtos_escopo:selecionados.length,produtos_avaliados:financeiro.avaliados,
+    sem_preco:financeiro.sem_preco,sem_apontamento:financeiro.sem_apontamento,
+    pendentes_recontagem:financeiro.pendentes_recontagem,
+    net_percentual:financeiroStatus==='OK'?Math.round(financeiro.valor_fisico/valorBase*1000)/10:null,
+    gross_percentual:financeiroStatus==='OK'
+      ?Math.round((1-(financeiro.excedentes-financeiro.faltas)/valorBase)*1000)/10:null,
+    valor_sap:moedaUnica?dinheiro(valorBase):null,
+    valor_fisico:moedaUnica?dinheiro(financeiro.valor_fisico):null,
+    diferenca_liquida:moedaUnica?dinheiro(financeiro.excedentes+financeiro.faltas):null,
+    excedentes:moedaUnica?dinheiro(financeiro.excedentes):null,
+    faltas:moedaUnica?dinheiro(financeiro.faltas):null,
+    divergencia_bruta:moedaUnica?dinheiro(financeiro.excedentes-financeiro.faltas):null,
+    divergencias:moedaUnica?financeiro.divergencias
+      .sort((a,b)=>Math.abs(b.diferenca)-Math.abs(a.diferenca))
+      .slice(0,12).map(x=>({...x,diferenca:dinheiro(x.diferenca)})):[]
+  };
   return {
+    financeira,
     percentual:selecionados.length&&quantidadeSap>0
       ?Math.round(quantidadeContada/quantidadeSap*1000)/10:null,
     quantidade_sap:Math.round(quantidadeSap*1000)/1000,

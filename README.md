@@ -7,6 +7,11 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
 - Registro de contagens a partir de fichas físicas, com etiqueta, data, conferentes, quantidade e localização.
 - Até três rodadas por material, com identificação de divergências em relação à base SAP.
 - Dashboard de progresso, **Acuracidade Parcial** (SAP dos itens apontados) e **Acuracidade Total** (SAP de todo o filtro), localizador de materiais e relatórios.
+- **Acuracidade financeira Net e Gross:** cards com compensação líquida, desvio absoluto, excedentes e faltas; gráfico dos materiais com maior impacto. Utiliza `VALOR / QUANTIDADE` da base SAP já importada, sem exigir nova coluna.
+  - Financeiro considera apenas a última contagem válida de cada material e depósito (não trata falta de apontamento/recontagem pendente como falta financeira).
+  - Itens sem custo calculável são sinalizados e ficam fora do financeiro; valores em moedas distintas não são somados.
+  - Net = valor físico dos itens avaliados / valor SAP dos mesmos itens × 100; Gross = (1 - soma dos desvios absolutos / valor SAP dos mesmos itens) × 100. A Gross pode ficar negativa em casos extremos.
+
 - Acessos por perfil: **Apontador**, **Supervisor**, **Administrador** e **Espectador**. O Espectador acessa somente o Dashboard (indicadores, filtros, acompanhamento e localizador), sem registrar contagens, exportar arquivos ou administrar o inventário.
 
 ## Tecnologias
@@ -22,3 +27,5 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
 **Implantação:** publique o site no GitHub Pages e configure o projeto Google Apps Script conforme o seu ambiente. Ao atualizar uma instalação existente, implante uma nova versão do Apps Script sem executar novamente `instalarProjeto`.
 
 > Não publique credenciais, identificadores privados de planilhas ou dados reais de estoque no repositório.
+
+**Atualização do financeiro em instalação existente:** somente substitua o conteúdo de `apps-script/Code.gs` e publique **nova versão da implantação ativa**. As planilhas e seus cabeçalhos não precisam ser alterados, e `instalarProjeto` não deve ser executado novamente.
