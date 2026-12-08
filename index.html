@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#152339">
   <meta name="robots" content="noindex,nofollow">
   <title>Sistema de Inventário | Controle Físico</title>
-  <link rel="stylesheet" href="styles.css?v=financeira-net-gross-1">
+  <link rel="stylesheet" href="styles.css?v=financeira-modal-1">
 </head>
 <body>
   <iframe id="scriptBridge" title="Canal protegido do backend" class="bridge" referrerpolicy="no-referrer" aria-hidden="true"></iframe>
@@ -177,21 +177,14 @@
               <span>Acuracidade Gross</span><strong id="financeGross">—</strong>
               <small id="financeGrossHint">Divergência absoluta</small>
             </article>
-            <article class="finance-card finance-excess">
+            <button type="button" class="finance-card finance-card-action finance-excess" id="financeExcessCard" aria-haspopup="dialog" aria-controls="financeDetailDialog" title="Ver materiais com excedentes" disabled>
               <span>Excedentes</span><strong id="financeExcess">—</strong>
-              <small>Diferenças financeiras positivas</small>
-            </article>
-            <article class="finance-card finance-shortage">
+              <small>Diferenças positivas · Ver materiais ↗</small>
+            </button>
+            <button type="button" class="finance-card finance-card-action finance-shortage" id="financeShortageCard" aria-haspopup="dialog" aria-controls="financeDetailDialog" title="Ver materiais com faltas" disabled>
               <span>Faltas</span><strong id="financeShortage">—</strong>
-              <small>Diferenças financeiras negativas</small>
-            </article>
-          </div>
-          <div class="finance-chart-head">
-            <h4>Maiores divergências por material</h4>
-            <div class="finance-legend"><span><i class="finance-dot shortage"></i>Falta</span><span><i class="finance-dot excess"></i>Excedente</span></div>
-          </div>
-          <div class="finance-chart" id="financeChart" aria-label="Gráfico de divergências financeiras por material">
-            <p class="finance-empty">Aguardando contagens para apresentar as divergências.</p>
+              <small>Diferenças negativas · Ver materiais ↗</small>
+            </button>
           </div>
           <p class="tiny finance-note" id="financeNote">Somente produtos com apontamento válido entram no cálculo; recontagens pendentes não são tratadas como falta.</p>
         </section>
@@ -311,6 +304,39 @@
     <p id="sectorNoExports" class="hint" hidden>Nenhum arquivo disponível ainda.</p>
     <div class="round-dialog-actions"><button type="button" class="btn secondary" id="sectorResultClose">Fechar</button></div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=financeira-net-gross-1"></script>
+
+  <dialog id="financeDetailDialog" class="round-action-dialog finance-detail-dialog" aria-labelledby="financeDetailTitle" aria-describedby="financeDetailScope">
+    <div class="finance-dialog-head">
+      <div>
+        <span class="eyebrow">INVENTÁRIO · ACURACIDADE FINANCEIRA</span>
+        <h2 id="financeDetailTitle">Materiais com divergência</h2>
+        <p class="tiny" id="financeDetailScope">Filtros do Dashboard</p>
+      </div>
+      <button type="button" id="financeDetailClose" class="btn secondary finance-dialog-close" aria-label="Fechar detalhamento financeiro">Fechar</button>
+    </div>
+    <div class="finance-detail-summary">
+      <div><span id="financeDetailCount">0 materiais</span><strong id="financeDetailTotal">—</strong></div>
+      <p>Itens da última contagem válida, ordenados pelo maior impacto financeiro.</p>
+    </div>
+    <p class="finance-detail-status" id="financeDetailStatus" role="status" aria-live="polite">Carregando materiais…</p>
+    <div class="finance-detail-scroll">
+      <table class="finance-detail-table">
+        <thead><tr>
+          <th>Código</th><th>Descrição</th><th>Centro / Depósito</th>
+          <th>Qtd. SAP</th><th>Qtd. física</th><th>Dif. qtd.</th>
+          <th>Preço unit.</th><th>Valor SAP</th><th>Valor físico</th><th>Diferença R$</th>
+        </tr></thead>
+        <tbody id="financeDetailBody"><tr><td colspan="10">Aguardando consulta…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="finance-detail-pagination">
+      <span id="financePageInfo">Página 1 de 1</span>
+      <div>
+        <button type="button" id="financeDetailPrev" class="btn secondary" disabled>Anterior</button>
+        <button type="button" id="financeDetailNext" class="btn secondary" disabled>Próxima</button>
+      </div>
+    </div>
+  </dialog>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=financeira-modal-1"></script>
 </body>
 </html>
