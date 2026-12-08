@@ -407,3 +407,52 @@
   .dashboard-gauges .gauge-visual{width:min(290px,100%)}
   .dashboard-gauges .gauge-panel{padding:18px 12px}
 }
+
+
+/* Dashboard — acuracidade financeira Net / Gross e divergências em R$ */
+.finance-panel{margin-bottom:16px;min-width:0}
+.finance-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.finance-heading h3{margin:0 0 6px}
+.finance-heading p{margin:0}
+.finance-heading #financeScope{max-width:320px;text-align:right;overflow-wrap:anywhere}
+.finance-status{font-size:.83rem;color:var(--muted);margin:11px 0}
+.finance-status:empty{display:none}
+.finance-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 24px}
+.finance-card{display:flex;flex-direction:column;gap:9px;padding:17px;border:1px solid #dce6f0;border-radius:13px;min-width:0;background:linear-gradient(135deg,#fff,#f5f8fc)}
+.finance-card>span{color:#526780;font-size:.78rem;font-weight:750}
+.finance-card strong{font-size:clamp(1.4rem,2.2vw,2rem);line-height:1.15;letter-spacing:-.04em;color:var(--navy);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.finance-card small{font-size:.74rem;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.finance-card.finance-excess{border-color:#efdfbd;background:linear-gradient(130deg,#fff,#fffaef)}
+.finance-card.finance-excess strong{color:#a56c13}
+.finance-card.finance-shortage{border-color:#f3d1d4;background:linear-gradient(130deg,#fff,#fff5f6)}
+.finance-card.finance-shortage strong{color:#b83843}
+.finance-chart-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.finance-chart-head h4{margin:0;font-size:.95rem}
+.finance-legend{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.76rem}
+.finance-legend span{display:inline-flex;align-items:center;gap:6px}
+.finance-dot{display:inline-block;width:9px;height:9px;border-radius:3px}
+.finance-dot.excess{background:#d6a247}
+.finance-dot.shortage{background:#d35961}
+.finance-chart{display:grid;gap:10px;min-width:0}
+.finance-empty{font-size:.83rem;color:var(--muted);padding:16px;border:1px dashed #dce6ef;border-radius:9px;margin:0}
+.finance-row{display:grid;grid-template-columns:minmax(110px,1.15fr) minmax(150px,2fr) minmax(96px,.8fr);align-items:center;gap:12px;font-size:.78rem}
+.finance-product{display:grid;gap:3px;min-width:0}
+.finance-product strong,.finance-product span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.finance-product span{font-size:.7rem;color:var(--muted)}
+.finance-bar-track{display:grid;grid-template-columns:1fr 1fr;min-width:0;height:21px;align-items:stretch}
+.finance-bar-half{display:flex;min-width:0}
+.finance-bar-half.negative{justify-content:flex-end;border-right:1px solid #8da0b8}
+.finance-bar-half.positive{justify-content:flex-start}
+.finance-bar{height:100%;min-width:2px;border-radius:3px;transition:width .2s}
+.finance-bar.negative{background:#d35961}
+.finance-bar.positive{background:#d6a247}
+.finance-value{text-align:right;font-variant-numeric:tabular-nums;font-weight:750}
+.finance-value.negative{color:#b83843}
+.finance-value.positive{color:#98600e}
+.finance-note{line-height:1.55;margin:15px 0 0;color:var(--muted)}
+.finance-panel[aria-busy="true"]{opacity:.6}
+@media(max-width:1050px){.finance-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.finance-heading #financeScope{text-align:left;max-width:100%}
+  .finance-row{grid-template-columns:minmax(86px,.95fr) minmax(100px,1.3fr) minmax(82px,.9fr);gap:7px;font-size:.7rem}
+  .finance-bar-track{height:18px}.finance-cards{gap:9px}.finance-card{padding:12px}
+  .finance-card strong{font-size:1.45rem}.finance-chart-head{align-items:flex-start}}
