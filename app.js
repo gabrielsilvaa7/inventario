@@ -658,27 +658,98 @@ function paintFinancialAccuracy(data){
   if(Number(x.sem_preco)>0)notes.push(num(x.sem_preco)+' sem preço unitário válido (fora do cálculo; verificar base SAP)');
   if(x.status==='MULTIPLAS_MOEDAS')notes.push('Filtre um escopo com moeda única para comparar valores');
   $('financeNote').textContent=notes.join(' · ');
-  const chart=$('financeChart'),items=available&&Array.isArray(x.divergencias)?x.divergencias:[];
-  if(!items.length){
-    chart.innerHTML='<p class="finance-empty">'+safe(available
-      ?'Nenhuma divergência financeira nos materiais avaliados.'
-      :'Gráfico indisponível até existirem contagens financeiras válidas em uma única moeda.')+'</p>';
-    return;
+  $('financeExcessCard').disabled=!available;
+  $('financeShortageCard').disabled=!available;
+}
+
+
+/** As listas financeiras são carregadas SOMENTE ao abrir o card.
+ * Paginação de 40 registros no servidor, reaproveitando a rota segura já existente.
+ */
+const financeDetailState={tipo:null,scope:null,pagina:1,total_paginas:1,seq:0};
+function financeMoney(value,moeda){
+  if(value===undefined||value===null||!Number.isFinite(Number(value))||!moeda)return '—';
+  try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:moeda,maximumFractionDigits:2}).format(Number(value));}
+  catch(_){return num(value)+' '+String(moeda);}
+}
+function financeQuantity(value,max=3){
+  const n=Number(value);
+  return Number.isFinite(n)?n.toLocaleString('pt-BR',{maximumFractionDigits:max}):'—';
+}
+function closeFinanceDetails(){
+  financeDetailState.seq++;
+  financeDetailState.tipo=null;
+  financeDetailState.scope=null;
+  if($('financeDetailDialog').open)$('financeDetailDialog').close();
+}
+function openFinanceDetails(tipo){
+  if(!canViewDashboard()||!['EXCEDENTE','FALTA'].includes(tipo))return;
+  if(state.dashboard?.metricas?.acuracidade?.financeira?.status!=='OK')return;
+  closeFinanceDetails();
+  financeDetailState.tipo=tipo;
+  financeDetailState.scope={...followupOptions()};
+  const dialog=$('financeDetailDialog');
+  $('financeDetailTitle').textContent=tipo==='EXCEDENTE'?'Materiais com excedentes':'Materiais com faltas';
+  $('financeDetailScope').textContent=$('financeScope').textContent;
+  $('financeDetailCount').textContent='— materiais';
+  $('financeDetailTotal').textContent='—';
+  $('financePageInfo').textContent='Página 1 de 1';
+  $('financeDetailBody').innerHTML='<tr><td colspan="10" class="empty">Carregando materiais…</td></tr>';
+  $('financeDetailStatus').textContent='Consultando materiais da última rodada válida…';
+  $('financeDetailPrev').disabled=true;
+  $('financeDetailNext').disabled=true;
+  dialog.showModal();
+  loadFinanceDetails(1);
+}
+async function loadFinanceDetails(page){
+  const modal=$('financeDetailDialog'),tipo=financeDetailState.tipo;
+  if(!modal.open||!tipo||!financeDetailState.scope)return;
+  const seq=++financeDetailState.seq;
+  $('financeDetailStatus').textContent='Carregando materiais…';
+  $('financeDetailBody').setAttribute('aria-busy','true');
+  $('financeDetailPrev').disabled=true;
+  $('financeDetailNext').disabled=true;
+  try{
+    const response=await api('filtrarAcompanhamento',{
+      acompanhamento:financeDetailState.scope,
+      detalhamento_financeiro:{tipo,pagina:page}
+    },180000);
+    if(seq!==financeDetailState.seq||!modal.open)return;
+    const d=response?.financeiro_detalhes;
+    if(!d)throw Error('O Apps Script ainda não possui a consulta financeira detalhada. Publique a versão atualizada de Code.gs.');
+    if(d.status!=='OK')throw Error('Não foi possível carregar os valores financeiros deste filtro. Verifique as moedas e os custos da base SAP.');
+    if(d.tipo!==tipo)throw Error('Resposta financeira diferente da categoria solicitada.');
+    financeDetailState.pagina=Number(d.pagina)||1;
+    financeDetailState.total_paginas=Number(d.total_paginas)||1;
+    $('financeDetailCount').textContent=num(d.total)+' material'+(Number(d.total)===1?'':'is');
+    $('financeDetailTotal').textContent=(tipo==='EXCEDENTE'&&Number(d.valor_total)>0?'+':'')+financeMoney(d.valor_total,d.moeda);
+    $('financePageInfo').textContent='Página '+num(financeDetailState.pagina)+' de '+num(financeDetailState.total_paginas);
+    $('financeDetailPrev').disabled=financeDetailState.pagina<=1;
+    $('financeDetailNext').disabled=financeDetailState.pagina>=financeDetailState.total_paginas;
+    const items=Array.isArray(d.itens)?d.itens:[];
+    $('financeDetailBody').innerHTML=items.length?items.map(x=>{
+      const diff=Number(x.diferenca),positivo=diff>0;
+      const moneyDiff=(positivo?'+':'')+financeMoney(x.diferenca,d.moeda);
+      return '<tr><td><strong>'+safe(x.codigo)+'</strong></td>'
+        +'<td class="finance-detail-description">'+safe(x.descricao)+'</td>'
+        +'<td>'+safe(x.centro)+' / '+safe(x.deposito)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeQuantity(x.quantidade_sap)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeQuantity(x.quantidade_fisica)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeQuantity(x.diferenca_quantidade)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeMoney(x.preco_unitario,d.moeda)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeMoney(x.valor_sap,d.moeda)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeMoney(x.valor_fisico,d.moeda)+'</td>'
+        +'<td class="finance-detail-numeric finance-detail-difference '+(positivo?'is-excess':'is-shortage')+'">'+safe(moneyDiff)+'</td></tr>';
+    }).join(''):'<tr><td colspan="10" class="empty">Nenhum material com '+(tipo==='EXCEDENTE'?'excedente':'falta')+' nos filtros selecionados.</td></tr>';
+    $('financeDetailStatus').textContent=items.length
+      ?'Exibindo '+num((financeDetailState.pagina-1)*40+1)+'–'+num((financeDetailState.pagina-1)*40+items.length)+' de '+num(d.total)+' materiais.':'Nenhuma divergência deste tipo no escopo selecionado.';
+  }catch(err){
+    if(seq!==financeDetailState.seq||!modal.open)return;
+    $('financeDetailBody').innerHTML='<tr><td colspan="10" class="empty">Não foi possível carregar a lista. Confira a mensagem acima.</td></tr>';
+    $('financeDetailStatus').textContent='Consulta financeira: '+String(err.message||err);
+  }finally{
+    if(seq===financeDetailState.seq)$('financeDetailBody').setAttribute('aria-busy','false');
   }
-  const max=Math.max(...items.map(i=>Math.abs(Number(i.diferenca)||0)),0.01);
-  chart.innerHTML=items.map(i=>{
-    const difference=Number(i.diferenca)||0,positive=difference>0;
-    const width=Math.max(0,Math.min(100,Math.abs(difference)/max*100));
-    const cls=positive?'positive':'negative';
-    const label=money(difference,currency);
-    const tooltip=safe(String(i.codigo)+' · '+String(i.descricao)+' · Centro '+String(i.centro)+' · Depósito '+String(i.deposito));
-    return '<div class="finance-row" title="'+tooltip+'">'
-      +'<div class="finance-product"><strong>'+safe(i.codigo)+'</strong><span>'+safe(i.descricao)+' · Dep. '+safe(i.deposito)+'</span></div>'
-      +'<div class="finance-bar-track" aria-label="'+safe((positive?'Excedente ':'Falta ')+label)+'">'
-      +'<div class="finance-bar-half negative">'+(!positive?'<div class="finance-bar negative" style="width:'+width.toFixed(2)+'%"></div>':'')+'</div>'
-      +'<div class="finance-bar-half positive">'+(positive?'<div class="finance-bar positive" style="width:'+width.toFixed(2)+'%"></div>':'')+'</div>'
-      +'</div><span class="finance-value '+cls+'">'+safe(label)+'</span></div>';
-  }).join('');
 }
 
 /** Os cards, velocímetros e o painel financeiro recebem o mesmo escopo de filtros. */
@@ -860,7 +931,6 @@ function followupLoading(active){
   $('followupBody').setAttribute('aria-busy',String(active));
   $('stats').setAttribute('aria-busy',String(active));
   document.querySelectorAll('.dashboard-gauges .gauge-panel').forEach(panel=>panel.setAttribute('aria-busy',String(active)));
-  $('financeChart').setAttribute('aria-busy',String(active));
   document.querySelector('.finance-panel').setAttribute('aria-busy',String(active));
 }
 async function refreshFollowup(){
@@ -1028,7 +1098,7 @@ async function changeCounterPermission(event){
   }catch(err){checkbox.checked=!permitido;toast('Permissão: '+err.message,'error');}
   finally{checkbox.disabled=false;row?.classList.remove('permission-saving');}
 }
-async function logout(){try{await api('sair');}catch{}state.token='';state.usuario=null;state.product=null;state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.unidadesMedida=[];renderUnidadesMedida();state.dashboard=null;state.tab='contagem';sessionStorage.removeItem('inventario_session');show('loginPage');$('loginForm').reset();}
+async function logout(){closeFinanceDetails();try{await api('sair');}catch{}state.token='';state.usuario=null;state.product=null;state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.unidadesMedida=[];renderUnidadesMedida();state.dashboard=null;state.tab='contagem';sessionStorage.removeItem('inventario_session');show('loginPage');$('loginForm').reset();}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('loginButton');btnBusy(button,true,'Autenticando...');try{
   const res=await bridgeCall('entrar',{usuario:$('loginUser').value.trim(),senha:$('loginPass').value});state.token=res.token;state.usuario=res.usuario;
   sessionStorage.setItem('inventario_session',res.token);$('loginPass').value='';await enterApp();toast('Bem-vindo(a), '+res.usuario.nome+'!','success');
@@ -1056,6 +1126,12 @@ $('countConfirmDialog').addEventListener('cancel',e=>{
 });
 $('filterForm').addEventListener('submit',async e=>{e.preventDefault();await refreshDashboard('Filtrando endereços…');});
 $('refreshDashboard').addEventListener('click',refreshDashboard);
+$('financeExcessCard').addEventListener('click',()=>openFinanceDetails('EXCEDENTE'));
+$('financeShortageCard').addEventListener('click',()=>openFinanceDetails('FALTA'));
+$('financeDetailClose').addEventListener('click',closeFinanceDetails);
+$('financeDetailPrev').addEventListener('click',()=>{if(financeDetailState.pagina>1)loadFinanceDetails(financeDetailState.pagina-1);});
+$('financeDetailNext').addEventListener('click',()=>{if(financeDetailState.pagina<financeDetailState.total_paginas)loadFinanceDetails(financeDetailState.pagina+1);});
+$('financeDetailDialog').addEventListener('close',()=>{financeDetailState.seq++;financeDetailState.tipo=null;financeDetailState.scope=null;});
 $('dashboardCenterButtons').addEventListener('click',e=>{
   const b=e.target.closest('button[data-center]');if(b)selecionarCentroDashboard(b.dataset.center);
 });
