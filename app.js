@@ -620,7 +620,68 @@ function paintStockAccuracy(data){
   render('stockAccuracy',a,false);
 }
 
-/** Os cards e os três velocímetros recebem o mesmo escopo de centro/depósito. */
+
+/** Acuracidade financeira: Net compensa sinais; Gross soma os desvios absolutos.
+ * Ambos usam somente SKUs com contagem válida e preço obtido do snapshot SAP.
+ */
+function paintFinancialAccuracy(data){
+  const x=data||{},center=$('dashboardCenter').value,depot=$('dashboardDepot').value;
+  const code=$('filterCode').value.trim(),termo=$('dashboardQuery').value.trim();
+  $('financeScope').textContent=center?'Centro '+center+(depot?' · Depósito '+depot:' · Todos os depósitos')
+    +(code?' · Código '+code:'')+(termo?' · Busca '+termo:''):'Selecione um centro';
+  const money=(v,moeda)=>{
+    if(v===null||v===undefined||!Number.isFinite(Number(v))||!moeda)return '—';
+    try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:moeda,maximumFractionDigits:2}).format(Number(v));}
+    catch(_){return num(v)+' '+moeda;}
+  };
+  const pct=v=>v===null||v===undefined||!Number.isFinite(Number(v))
+    ?'—':Number(v).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
+  const available=x.status==='OK',currency=x.moeda;
+  $('financeNet').textContent=available?pct(x.net_percentual):'—';
+  $('financeGross').textContent=available?pct(x.gross_percentual):'—';
+  $('financeExcess').textContent=available?money(x.excedentes,currency):'—';
+  $('financeShortage').textContent=available?money(x.faltas,currency):'—';
+  $('financeNetHint').textContent=available?'Líquido: '+money(x.diferenca_liquida,currency):'Saldo SAP dos itens avaliados';
+  $('financeGrossHint').textContent=available?'Desvio absoluto: '+money(x.divergencia_bruta,currency):'Sem compensação entre materiais';
+  const counted=Number(x.produtos_avaliados)||0,total=Number(x.produtos_escopo)||0;
+  const messages={
+    MULTIPLAS_MOEDAS:'Há materiais em moedas distintas ('+(x.moedas||[]).join(', ')+'). Não é permitido somar valores de moedas diferentes.',
+    SEM_VALORACAO:'Sem materiais com contagem e custo válidos no filtro.',
+    VALOR_SAP_ZERO:'O valor SAP dos materiais avaliados é zero; não é possível calcular os percentuais.'
+  };
+  $('financeStatus').textContent=!data||!x.status?'Atualize o Apps Script para habilitar a acuracidade financeira.'
+    :available?num(counted)+' de '+num(total)+' materiais incluídos na análise financeira · Moeda: '+currency
+    :messages[x.status]||'Acuracidade financeira indisponível para este filtro.';
+  const notes=['Base financeira: somente materiais com contagem válida; excedentes e faltas não se compensam na Gross.'];
+  if(Number(x.sem_apontamento)>0)notes.push(num(x.sem_apontamento)+' sem apontamento (fora do cálculo)');
+  if(Number(x.pendentes_recontagem)>0)notes.push(num(x.pendentes_recontagem)+' aguardando recontagem (fora do cálculo)');
+  if(Number(x.sem_preco)>0)notes.push(num(x.sem_preco)+' sem preço unitário válido (fora do cálculo; verificar base SAP)');
+  if(x.status==='MULTIPLAS_MOEDAS')notes.push('Filtre um escopo com moeda única para comparar valores');
+  $('financeNote').textContent=notes.join(' · ');
+  const chart=$('financeChart'),items=available&&Array.isArray(x.divergencias)?x.divergencias:[];
+  if(!items.length){
+    chart.innerHTML='<p class="finance-empty">'+safe(available
+      ?'Nenhuma divergência financeira nos materiais avaliados.'
+      :'Gráfico indisponível até existirem contagens financeiras válidas em uma única moeda.')+'</p>';
+    return;
+  }
+  const max=Math.max(...items.map(i=>Math.abs(Number(i.diferenca)||0)),0.01);
+  chart.innerHTML=items.map(i=>{
+    const difference=Number(i.diferenca)||0,positive=difference>0;
+    const width=Math.max(0,Math.min(100,Math.abs(difference)/max*100));
+    const cls=positive?'positive':'negative';
+    const label=money(difference,currency);
+    const tooltip=safe(String(i.codigo)+' · '+String(i.descricao)+' · Centro '+String(i.centro)+' · Depósito '+String(i.deposito));
+    return '<div class="finance-row" title="'+tooltip+'">'
+      +'<div class="finance-product"><strong>'+safe(i.codigo)+'</strong><span>'+safe(i.descricao)+' · Dep. '+safe(i.deposito)+'</span></div>'
+      +'<div class="finance-bar-track" aria-label="'+safe((positive?'Excedente ':'Falta ')+label)+'">'
+      +'<div class="finance-bar-half negative">'+(!positive?'<div class="finance-bar negative" style="width:'+width.toFixed(2)+'%"></div>':'')+'</div>'
+      +'<div class="finance-bar-half positive">'+(positive?'<div class="finance-bar positive" style="width:'+width.toFixed(2)+'%"></div>':'')+'</div>'
+      +'</div><span class="finance-value '+cls+'">'+safe(label)+'</span></div>';
+  }).join('');
+}
+
+/** Os cards, velocímetros e o painel financeiro recebem o mesmo escopo de filtros. */
 function paintScopedIndicators(metricas){
   const m=metricas||{total:0,contados:0,batendo:0,divergentes:0,percentual:0};
   const cards=[
@@ -632,6 +693,7 @@ function paintScopedIndicators(metricas){
   $('stats').innerHTML=cards.map(c=>`<div class="stat stat-${c.classe}"><span>${safe(c.nome)}</span><strong>${num(c.quantidade)}</strong></div>`).join('');
   paintGauge(m);
   paintStockAccuracy(m.acuracidade);
+  paintFinancialAccuracy(m.acuracidade?.financeira);
 }
 function sectorRecommendation(round){
   if(round.status==='REABRINDO')return {classe:'active',texto:'Reabrindo',nota:'Aguarde'};
@@ -798,6 +860,8 @@ function followupLoading(active){
   $('followupBody').setAttribute('aria-busy',String(active));
   $('stats').setAttribute('aria-busy',String(active));
   document.querySelectorAll('.dashboard-gauges .gauge-panel').forEach(panel=>panel.setAttribute('aria-busy',String(active)));
+  $('financeChart').setAttribute('aria-busy',String(active));
+  document.querySelector('.finance-panel').setAttribute('aria-busy',String(active));
 }
 async function refreshFollowup(){
   if(!canViewDashboard())return;
