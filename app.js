@@ -672,6 +672,13 @@ function financeMoney(value,moeda){
   try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:moeda,maximumFractionDigits:2}).format(Number(value));}
   catch(_){return num(value)+' '+String(moeda);}
 }
+function financeUnitPrice(value,moeda){
+  if(value===null||value===undefined||!Number.isFinite(Number(value))||!moeda)return '—';
+  try{return new Intl.NumberFormat('pt-BR',{
+    style:'currency',currency:moeda,minimumFractionDigits:2,maximumFractionDigits:6
+  }).format(Number(value));}
+  catch(_){return financeQuantity(value,6)+' '+moeda;}
+}
 function financeQuantity(value,max=3){
   const n=Number(value);
   return Number.isFinite(n)?n.toLocaleString('pt-BR',{maximumFractionDigits:max}):'—';
@@ -721,7 +728,7 @@ async function loadFinanceDetails(page){
     if(d.tipo!==tipo)throw Error('Resposta financeira diferente da categoria solicitada.');
     financeDetailState.pagina=Number(d.pagina)||1;
     financeDetailState.total_paginas=Number(d.total_paginas)||1;
-    $('financeDetailCount').textContent=num(d.total)+' material'+(Number(d.total)===1?'':'is');
+    $('financeDetailCount').textContent=num(d.total)+(Number(d.total)===1?' material':' materiais');
     $('financeDetailTotal').textContent=(tipo==='EXCEDENTE'&&Number(d.valor_total)>0?'+':'')+financeMoney(d.valor_total,d.moeda);
     $('financePageInfo').textContent='Página '+num(financeDetailState.pagina)+' de '+num(financeDetailState.total_paginas);
     $('financeDetailPrev').disabled=financeDetailState.pagina<=1;
@@ -736,7 +743,7 @@ async function loadFinanceDetails(page){
         +'<td class="finance-detail-numeric">'+financeQuantity(x.quantidade_sap)+'</td>'
         +'<td class="finance-detail-numeric">'+financeQuantity(x.quantidade_fisica)+'</td>'
         +'<td class="finance-detail-numeric">'+financeQuantity(x.diferenca_quantidade)+'</td>'
-        +'<td class="finance-detail-numeric">'+financeMoney(x.preco_unitario,d.moeda)+'</td>'
+        +'<td class="finance-detail-numeric">'+financeUnitPrice(x.preco_unitario,d.moeda)+'</td>'
         +'<td class="finance-detail-numeric">'+financeMoney(x.valor_sap,d.moeda)+'</td>'
         +'<td class="finance-detail-numeric">'+financeMoney(x.valor_fisico,d.moeda)+'</td>'
         +'<td class="finance-detail-numeric finance-detail-difference '+(positivo?'is-excess':'is-shortage')+'">'+safe(moneyDiff)+'</td></tr>';
