@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#152339">
   <meta name="robots" content="noindex,nofollow">
   <title>Sistema de Inventário | Controle Físico</title>
-  <link rel="stylesheet" href="styles.css?v=f1da19252c10c0615920fa76e7cb776811de7d8f">
+  <link rel="stylesheet" href="styles.css?v=financeira-net-gross-1">
 </head>
 <body>
   <iframe id="scriptBridge" title="Canal protegido do backend" class="bridge" referrerpolicy="no-referrer" aria-hidden="true"></iframe>
@@ -158,6 +158,43 @@
             <span id="stockAccuracyWarning" class="tiny" hidden></span>
           </article>
         </div>
+
+        <section class="panel finance-panel" aria-labelledby="financeTitle">
+          <div class="panel-head finance-heading">
+            <div>
+              <h3 id="financeTitle">Acuracidade Financeira</h3>
+              <p class="tiny">Net compensa excedentes e faltas. Gross penaliza ambos os desvios.</p>
+            </div>
+            <span class="tiny" id="financeScope">Filtros do Dashboard</span>
+          </div>
+          <div class="finance-status" id="financeStatus" role="status" aria-live="polite">Aguardando dados financeiros…</div>
+          <div class="finance-cards" aria-live="polite">
+            <article class="finance-card">
+              <span>Acuracidade Net</span><strong id="financeNet">—</strong>
+              <small id="financeNetHint">Diferença líquida</small>
+            </article>
+            <article class="finance-card">
+              <span>Acuracidade Gross</span><strong id="financeGross">—</strong>
+              <small id="financeGrossHint">Divergência absoluta</small>
+            </article>
+            <article class="finance-card finance-excess">
+              <span>Excedentes</span><strong id="financeExcess">—</strong>
+              <small>Diferenças financeiras positivas</small>
+            </article>
+            <article class="finance-card finance-shortage">
+              <span>Faltas</span><strong id="financeShortage">—</strong>
+              <small>Diferenças financeiras negativas</small>
+            </article>
+          </div>
+          <div class="finance-chart-head">
+            <h4>Maiores divergências por material</h4>
+            <div class="finance-legend"><span><i class="finance-dot shortage"></i>Falta</span><span><i class="finance-dot excess"></i>Excedente</span></div>
+          </div>
+          <div class="finance-chart" id="financeChart" aria-label="Gráfico de divergências financeiras por material">
+            <p class="finance-empty">Aguardando contagens para apresentar as divergências.</p>
+          </div>
+          <p class="tiny finance-note" id="financeNote">Somente produtos com apontamento válido entram no cálculo; recontagens pendentes não são tratadas como falta.</p>
+        </section>
         <article class="panel progress-panel">
           <div class="panel-head"><div><h3>Acompanhamento de produtos</h3></div></div>
 
@@ -274,6 +311,6 @@
     <p id="sectorNoExports" class="hint" hidden>Nenhum arquivo disponível ainda.</p>
     <div class="round-dialog-actions"><button type="button" class="btn secondary" id="sectorResultClose">Fechar</button></div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=perfil-espectador-1"></script>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=financeira-net-gross-1"></script>
 </body>
 </html>
