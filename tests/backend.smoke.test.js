@@ -730,6 +730,9 @@ assert.equal(env.acuracidadeEstoque_(finBase,finCounts,finRound,[],{codigo:'FB'}
  'Falta individual deve ficar abaixo de 100%');
 assert.equal(env.acuracidadeEstoque_(finBase,[],finRound,[]).financeira.status,'SEM_VALORACAO',
  'Nenhuma contagem não pode ser tratada como falta financeira');
+const noCost=env.acuracidadeEstoque_([{...finBase[0],valor_sap:0}],finCounts,finRound,[]).financeira;
+assert.equal(noCost.status,'SEM_VALORACAO','Preço de estoque zerado não é custo confiável');
+assert.equal(noCost.sem_preco,1);
 const mixedBase=[...finBase,{codigo:'FD',descricao:'Moeda USD',centro:'1025',deposito:'1',um:'UN',quantidade_sap:10,valor_sap:100,moeda:'USD'}];
 const mixedCounts=[...finCounts,{codigo:'FD',centro:'1025',deposito:'1',rodada_id:'f1',quantidade:10}];
 const multi=env.acuracidadeEstoque_(mixedBase,mixedCounts,finRound,[]).financeira;
