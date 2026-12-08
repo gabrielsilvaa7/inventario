@@ -97,6 +97,27 @@ function decimalSAP_(raw,label){
   if(/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(v))return decimal_(v.replace(/\./g,''),label);
   return decimal_(v,label);
 }
+/** Apenas algarismos e uma vírgula decimal no apontamento físico.
+ * A origem SAP continua com seu parser próprio, que aceita formatos de exportação.
+ */
+function decimalContagem_(raw,label){
+  if(typeof raw==='number'){
+    if(!Number.isFinite(raw)||raw<0)throw Error(label+' inválida. Use somente números e vírgula decimal.');
+    return raw; // Compatibilidade com integrações que enviam JSON numérico.
+  }
+  const v=str_(raw);
+  if(!/^\d+(?:,\d+)?$/.test(v))
+    throw Error(label+' inválida. Digite apenas números e, se necessário, uma única vírgula decimal. Não use ponto ou separador de milhar.');
+  const n=Number(v.replace(',','.'));
+  if(!Number.isFinite(n))throw Error(label+' inválida.');
+  return n;
+}
+/** Converte somente a representação de uma data para DD/MM/AAAA.
+ * O armazenamento continua ISO YYYY-MM-DD para validação e ordenação.
+ */
+function formatarDatasBR_(valor){
+  return str_(valor).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,(_,ano,mes,dia)=>dia+'/'+mes+'/'+ano);
+}
 function integer_(raw,label){const n=Number(raw);if(!Number.isSafeInteger(n)||n<1)throw Error(label+' deve ser número inteiro a partir de 1.');return n;}
 /** Endereço alfanumérico (p.ex. A01001), preservando zeros iniciais e normalizado em maiúsculas. */
 function normalizarPosicao_(raw){
@@ -536,7 +557,7 @@ function salvarContagem(d){return withLock_(()=>{
   const um=norm_(p.um),umEscolhida=norm_(d.um);
   if(!umEscolhida)throw Error('Selecione a Unidade de Medida do produto.');
   if(!um||umEscolhida!==um)throw Error('Unidade de Medida selecionada não corresponde à base SAP deste produto: '+(um||'não cadastrada')+'.');
-  const qty=noNeg_(decimal_(d.quantidade,'Quantidade'),'Quantidade');
+  const qty=decimalContagem_(d.quantidade,'Quantidade Contada');
   const precision=['UN','UND','PÇ','PC','PCS','EA','CX','KIT'].includes(um)?0:3;
   if(Math.abs(qty*Math.pow(10,precision)-Math.round(qty*Math.pow(10,precision)))>0.000001)throw Error('Unidade '+um+' aceita no máximo '+precision+' casa(s) decimal(is).');
   if(qty>0&&['rua','zona','posicao','palete'].some(k=>str_(d[k])===''))throw Error('Informe Rua, Zona, Posição e Palete.');
@@ -937,7 +958,7 @@ function exportarRelatorioInventario(d){return withLock_(()=>{
     const f=fichas.get(key)||{primeiro:new Set(),segundo:new Set(),datas:new Set(),etiquetas:new Set()};
     const juntar=valores=>[...valores].sort().join(' / ');
     return {contador,apontador:contador,primeiro_conferente:juntar(f.primeiro),segundo_conferente:juntar(f.segundo),
-      data_contagem:juntar(f.datas),etiquetas:juntar(f.etiquetas),
+      data_contagem:formatarDatasBR_(juntar(f.datas)),etiquetas:juntar(f.etiquetas),
       codigo:str_(x.codigo),descricao:str_(p.descricao),centro,deposito,
       rodada:Number(x.numero),quantidade_encontrada:Number(x.quantidade_contada),
       quantidade_sap:Number(x.quantidade_sap),diferenca:Number(x.diferenca),
