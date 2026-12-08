@@ -62,7 +62,7 @@
                 <label class="count-tag-field">Nº da etiqueta
                   <input id="countTag" type="text" inputmode="numeric" maxlength="12" pattern="[0-9]{1,12}" placeholder="Ex.: 000001" autocomplete="off" required>
                 </label>
-                <label>Data<input id="countDate" type="date" required></label>
+                <label>Data da contagem<input id="countDate" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/AAAA" autocomplete="off" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" title="Informe a data em DD/MM/AAAA" required></label>
                 <label>1º Conferente<input id="firstChecker" type="text" maxlength="120" minlength="2" placeholder="Nome do conferente" autocomplete="off" required></label>
                 <label>2º Conferente<input id="secondChecker" type="text" maxlength="120" minlength="2" placeholder="Nome do conferente" autocomplete="off" required></label>
               </div>
@@ -79,9 +79,10 @@
                   </select>
                 </label>
                 <label class="count-quantity-label" for="quantity">Quantidade Contada
-                  <input id="quantity" type="text" inputmode="decimal" placeholder="Ex.: 2,350" required>
+                  <input id="quantity" type="text" inputmode="decimal" placeholder="Ex.: 1250,750" autocomplete="off" spellcheck="false" pattern="[0-9]+(,[0-9]+)?" title="Use apenas números e vírgula decimal, sem separador de milhar" aria-describedby="quantityFormatHint" required>
                 </label>
               </div>
+              <p class="hint count-zero-hint" id="quantityFormatHint">Quantidade: digite somente números e, se houver decimais, use vírgula. Não digite ponto de milhar. Ex.: <strong>1250,750</strong>.</p>
               <p class="hint count-zero-hint">Não encontrou? Informe <strong>0</strong>; endereço opcional.</p>
               <button id="saveCount" type="submit" class="btn primary full" disabled>Registrar contagem</button>
             </form>
