@@ -136,7 +136,8 @@ function decimalContagem_(raw,label){
 function formatarDatasBR_(valor){
   return str_(valor).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,(_,ano,mes,dia)=>dia+'/'+mes+'/'+ano);
 }
-function integer_(raw,label){const n=Number(raw);if(!Number.isSafeInteger(n)||n<1)throw Error(label+' deve ser número inteiro a partir de 1.');return n;}
+function integer_(raw,label){const n=Number(raw);if(!Number.isSafeInteger(n)||n<1||n>999999999)
+  throw Error(label+' deve ser número inteiro entre 1 e 999.999.999.');return n;}
 /** Endereço alfanumérico (p.ex. A01001), preservando zeros iniciais e normalizado em maiúsculas. */
 function normalizarPosicao_(raw){
   const posicao=str_(raw).toUpperCase();
@@ -1312,7 +1313,7 @@ function encerrarRodada(d){return withLock_(()=>{
 function reabrirRodada(d){return withLock_(()=>{
   exigirSemLimpeza_();
   const u=auth_(d&&d.token);requireSupervisor_(u);
-  const motivo=textoSeguro_(d&&d.motivo,'Justificativa da reabertura',10,500,true);
+  const motivo=textoSeguro_(d&&d.motivo,'justificativa da reabertura',10,500,true);
   const inv=activeInventory_(),id=str_(d&&d.rodada_id);
   const rodadas=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id);
   const rodada=rodadas.find(x=>str_(x.rodada_id)===id);
