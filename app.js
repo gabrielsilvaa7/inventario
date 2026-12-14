@@ -1219,10 +1219,11 @@ for(const id of ['loginUser','loginPass']){
 document.querySelectorAll('input, textarea').forEach(input=>{
   input.addEventListener('input',limitarEntradaLonga_);
 });
-for(const id of ['newName','firstChecker','secondChecker','roundDialogReason','tagReason']){
-  const el=$(id);
-  for(const type of ['paste','beforeinput'])el.addEventListener(type,impedirMarkupDigitado_);
-}
+// Bloqueia delimitadores HTML em campos textuais, inclusive buscas, filtros e notas.
+document.querySelectorAll('input:not([type="password"]):not([type="hidden"]), textarea')
+  .forEach(el=>{
+    for(const type of ['paste','beforeinput'])el.addEventListener(type,impedirMarkupDigitado_);
+  });
 $('logoutButton').addEventListener('click',logout);
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
 $('searchForm').addEventListener('submit',searchProduct);$('countForm').addEventListener('submit',saveCount);
