@@ -59,6 +59,43 @@ function atualizarMascaraData_(event){
 const rotuloPerfil_=perfil=>({CONTADOR:'Apontador',APONTADOR:'Apontador',SUPERVISOR:'Supervisor',ADMIN:'Administrador',ESPECTADOR:'Espectador'}[String(perfil)]||String(perfil));
 const random=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
 function toast(msg,type=''){const t=$('toast');t.textContent=msg;t.className='toast '+type;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,6000);}
+
+/** A exigência de digitação vale apenas para o login, não para o restante
+ * do sistema. Colagem via teclado, menu do navegador ou arrastar/soltar é negada.
+ * O servidor continua responsável pela segurança efetiva da autenticação.
+ */
+function bloquearColagemLogin_(event){
+  if(event.type==='beforeinput'
+    &&!['insertFromPaste','insertFromDrop','insertFromYank'].includes(event.inputType))return;
+  event.preventDefault();
+  toast('Por política do Inventário, digite o usuário e a senha; não é permitido colar.','error');
+}
+function validarLoginDigitado_(){
+  const user=$('loginUser').value.trim(),senha=$('loginPass').value;
+  if(!/^[A-Za-z0-9._-]{3,40}$/.test(user))
+    throw Error('Usuário inválido. Utilize 3 a 40 letras, números, ponto, hífen ou _.');
+  if(!senha||senha.length>128)throw Error('A senha deve conter no máximo 128 caracteres.');
+  return {usuario:user,senha};
+}
+/** O atributo maxlength cobre interação normal. A checagem adicional trata
+ * alterações inseridas por recursos de acessibilidade ou ferramentas externas.
+ */
+function limitarEntradaLonga_(event){
+  const campo=event.target;
+  if(!campo||typeof campo.value!=='string')return;
+  const limite=campo.maxLength;
+  if(Number.isInteger(limite)&&limite>=0&&campo.value.length>limite)
+    campo.value=campo.value.slice(0,limite);
+}
+function impedirMarkupDigitado_(event){
+  if(event.type==='beforeinput'&&typeof event.data==='string'&&/[<>]/.test(event.data)){
+    event.preventDefault();toast('Este campo não aceita caracteres de código HTML.','error');return;
+  }
+  if(event.type==='paste'&&/[<>]/.test(event.clipboardData?.getData('text')||'')){
+    event.preventDefault();toast('Este campo não aceita código HTML.','error');
+  }
+}
+
 function show(page){for(const id of ['connecting','loginPage','appPage'])$(id).hidden=id!==page;}
 function btnBusy(button,busy,text){
   if(!button)return;
@@ -73,7 +110,13 @@ function btnBusy(button,busy,text){
     button.removeAttribute('aria-busy');
   }
 }
-function bridgeCall(method,payload={},timeout=120000){if(!state.ready)return Promise.reject(new Error('Backend ainda não conectado.'));
+function bridgeCall(method,payload={},timeout=120000){
+  if(!state.ready)return Promise.reject(new Error('Backend ainda não conectado.'));
+  if(typeof method!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(method))
+    return Promise.reject(new Error('Operação inválida.'));
+  const serializado=JSON.stringify(payload);
+  if(typeof serializado!=='string'||serializado.length>16000)
+    return Promise.reject(new Error('Solicitação excessivamente longa. Reduza os dados informados.'));
   const id=random();return new Promise((resolve,reject)=>{const timeoutId=setTimeout(()=>{state.pending.delete(id);reject(new Error('O servidor demorou para responder. Consulte o supervisor antes de reenviar a contagem.'));},timeout);
     state.pending.set(id,{resolve,reject,timeoutId});state.bridgeWindow.postMessage({app:'inventario-sap',channel:state.channel,type:'request',id,method,payload},state.bridgeOrigin);
   });}
@@ -1164,9 +1207,23 @@ async function changeCounterPermission(event){
 }
 async function logout(){closeFinanceDetails();try{await api('sair');}catch{}state.token='';state.usuario=null;state.product=null;state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.unidadesMedida=[];renderUnidadesMedida();state.dashboard=null;state.tab='contagem';sessionStorage.removeItem('inventario_session');show('loginPage');$('loginForm').reset();}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('loginButton');btnBusy(button,true,'Autenticando...');try{
-  const res=await bridgeCall('entrar',{usuario:$('loginUser').value.trim(),senha:$('loginPass').value});state.token=res.token;state.usuario=res.usuario;
+  const dados=validarLoginDigitado_();
+  const res=await bridgeCall('entrar',dados);state.token=res.token;state.usuario=res.usuario;
   sessionStorage.setItem('inventario_session',res.token);$('loginPass').value='';await enterApp();toast('Bem-vindo(a), '+res.usuario.nome+'!','success');
 }catch(err){toast(err.message,'error');}finally{btnBusy(button,false);}});
+for(const id of ['loginUser','loginPass']){
+  const el=$(id);
+  for(const type of ['paste','drop','beforeinput'])el.addEventListener(type,bloquearColagemLogin_);
+  el.addEventListener('input',limitarEntradaLonga_);
+}
+document.querySelectorAll('input, textarea').forEach(input=>{
+  input.addEventListener('input',limitarEntradaLonga_);
+});
+// Bloqueia delimitadores HTML em campos textuais, inclusive buscas, filtros e notas.
+document.querySelectorAll('input:not([type="password"]):not([type="hidden"]), textarea')
+  .forEach(el=>{
+    for(const type of ['paste','beforeinput'])el.addEventListener(type,impedirMarkupDigitado_);
+  });
 $('logoutButton').addEventListener('click',logout);
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
 $('searchForm').addEventListener('submit',searchProduct);$('countForm').addEventListener('submit',saveCount);

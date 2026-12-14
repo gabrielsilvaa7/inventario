@@ -41,6 +41,16 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
 
 **Detalhes de Excedentes/Faltas:** a lista não é carregada junto com o Dashboard. O clique no card chama o endpoint já permitido `filtrarAcompanhamento` com `detalhamento_financeiro` e consulta até 40 registros por página. Não há alteração no `Bridge.html`, nas planilhas ou no schema.
 
+## Validação de segurança e entrada de dados
+
+- **Login:** colagem (teclado, menu contextual e arrastar/soltar) é bloqueada nos campos de usuário e senha. A política exige digitação manual na interface. Os controles do navegador não conseguem distinguir perfeitamente digitação humana de preenchimento automatizado; isso **não substitui** a verificação de credenciais no servidor. Também pode dificultar o uso de gerenciadores de senhas.
+- **Campos:** limites máximos de caracteres no navegador e validações obrigatórias no `Code.gs`. Usuário até 40 caracteres, senha até 128, nomes até 120, motivos até 300/500 e quantidade contada até 30 caracteres. Campos físicos numéricos até 999.999.999. Códigos SAP e filtros têm limites próprios.
+- **Prevenção de injeções:** nomes, conferentes e justificativas são verificados no backend para rejeitar delimitadores HTML, caracteres de controle e prefixos que poderiam gerar fórmulas nas células. A interface continua escapando textos antes de inseri-los em HTML.
+- **Defesa no navegador:** Content Security Policy (CSP) por `meta` restringe JavaScript a arquivos do próprio site, mantém o iframe autorizado do Apps Script e impede carregamento de objetos externos. A ponte também limita requisições a 16 KB e aceita somente métodos definidos.
+- **Limitações:** a CSP fornecida por `meta` não tem todas as proteções que exigem cabeçalhos HTTP (como `frame-ancestors`); para uso corporativo, ainda são recomendados revisão técnica, monitoramento, HTTPS, gestão de acessos e backups. Segurança efetiva não deve depender apenas de `maxlength` ou de proibir colagem.
+
+**Publicação desta atualização:** o GitHub Pages recebe `index.html` e `app.js`; no Apps Script é necessário substituir **`Code.gs` e `Bridge.html`** e publicar **Nova versão** na implantação existente. Não execute `instalarProjeto`.
+
 ## Publicação da distribuição de etiquetas
 
 Em uma instalação existente, **não execute `instalarProjeto` e não recrie planilhas**. O GitHub Pages já receberá as alterações do frontend pela branch `main`. No Apps Script, substitua os conteúdos de **`apps-script/Code.gs` e `apps-script/Bridge.html`**, salve e publique uma **nova versão da implantação ativa**. A nova aba `ETIQUETAS_MOVIMENTOS` será criada pela primeira movimentação do Administrador.

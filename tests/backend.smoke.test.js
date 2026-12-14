@@ -57,6 +57,29 @@ assert(!props.has('ADMIN_PASSWORD'),'a senha do bootstrap deveria ser removida')
 assert.throws(()=>env.instalarProjeto(),/já instalado/);
 const token=env.entrar({usuario:'admin',senha:'senha-inicial-supersegura'}).token;
 assert.equal(env.sessaoAtual({token}).usuario.perfil,'ADMIN');
+
+/* Segurança: limite no backend, além de maxlength do navegador. */
+assert.equal(env.textoSeguro_('Maria da Silva','Conferente',2,120,false),'Maria da Silva');
+assert.equal(env.textoSeguro_('Etiqueta rasurada — evitar uso','Motivo',5,300,true),
+  'Etiqueta rasurada — evitar uso');
+for(const dangerous of ['<script>alert(1)</script>','<img src=x onerror=alert(1)>',
+  '=HYPERLINK("https://evil.example")','+SUM(A1:A2)','@cmd','-1','Nome\\nInjetado']){
+  fail(()=>env.textoSeguro_(dangerous,'Nome',2,120,false),/caracteres não permitidos/);
+}
+fail(()=>env.textoSeguro_('A'.repeat(121),'Nome',2,120,false),/120 caracteres/);
+fail(()=>env.textoSeguro_('','Nome',2,120,false),/entre 2 e 120/);
+fail(()=>env.limitarFiltro_('A'.repeat(161),'Busca de materiais',160),/160 caracteres/);
+fail(()=>env.integer_('1000000000','Rua'),/999.999.999/);
+fail(()=>env.decimalContagem_('1'.repeat(31),'Quantidade Contada'),/limite de 30/);
+fail(()=>env.entrar({usuario:'admin',senha:'S'.repeat(129)}),/Usuário ou senha inválidos/);
+fail(()=>env.entrar({usuario:'<'+'script>',senha:'senha12345'}),/Usuário ou senha inválidos/);
+fail(()=>env.cadastrarUsuario({token,usuario:{
+  usuario:'TESTE.SCRIPT',nome:'<img src=x onerror=alert(1)>',senha:'senha-inicial-1234',perfil:'APONTADOR'
+}}),/caracteres não permitidos/);
+fail(()=>env.cadastrarUsuario({token,usuario:{
+  usuario:'TESTE.SENHA',nome:'Nome Teste',senha:'S'.repeat(129),perfil:'APONTADOR'
+}}),/entre 10 e 128/);
+
 assert.equal(env.estadoAmbiente({token}).modo,'TESTE');
 assert.equal(props.get('INVENTARIO_MODO'),'TESTE');
 

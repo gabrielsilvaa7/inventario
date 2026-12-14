@@ -22,12 +22,20 @@ window.addEventListener('message',event=>{
   if(event.origin!==ALLOWED_ORIGIN||event.source!==window.top)return;
   const msg=event.data;
   if(!msg||msg.app!=='inventario-sap'||msg.channel!==CHANNEL||msg.type!=='request')return;
-  if(!METHODS.has(msg.method)){reply({type:'response',id:msg.id,ok:false,error:'Método não permitido.'});return;}
+  if(typeof msg.id!=='string'||msg.id.length<12||msg.id.length>100)return;
+  if(typeof msg.method!=='string'||!METHODS.has(msg.method)){
+    reply({type:'response',id:msg.id,ok:false,error:'Método não permitido.'});return;
+  }
+  const payload=msg.payload||{};
+  if(typeof payload!=='object'||Array.isArray(payload)
+    ||JSON.stringify(payload).length>16000){
+    reply({type:'response',id:msg.id,ok:false,error:'Dados de solicitação inválidos ou excessivamente longos.'});return;
+  }
   try{
     google.script.run
       .withSuccessHandler(result=>reply({type:'response',id:msg.id,ok:true,result}))
       .withFailureHandler(error=>reply({type:'response',id:msg.id,ok:false,error:error&&error.message?error.message:String(error)}))
-      [msg.method](msg.payload||{});
+      [msg.method](payload);
   }catch(err){reply({type:'response',id:msg.id,ok:false,error:err.message});}
 });
 reply({type:'ready'});

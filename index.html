@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#152339">
   <meta name="robots" content="noindex,nofollow">
+  <!-- GitHub Pages: CSP por meta; o iframe do Apps Script permanece autorizado. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://script.google.com https://*.googleusercontent.com; frame-src https://script.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests">
+  <meta name="referrer" content="no-referrer">
   <title>Sistema de Inventário | Controle Físico</title>
   <link rel="stylesheet" href="styles.css?v=etiquetas-controle-1">
 </head>
@@ -19,8 +22,9 @@
       <div class="brand-icon">▦</div><div class="eyebrow">CONTROLE DE ESTOQUE</div>
       <h1>Sistema de Inventário</h1>
       <form id="loginForm" class="stack">
-        <label>Usuário<input name="usuario" id="loginUser" placeholder="Ex.: JOAO.SILVA" autocomplete="username" required minlength="3"></label>
-        <label>Senha<input name="senha" id="loginPass" type="password" placeholder="Sua senha" autocomplete="current-password" required></label>
+        <label>Usuário<input name="usuario" id="loginUser" placeholder="Ex.: JOAO.SILVA" autocomplete="off" autocapitalize="characters" spellcheck="false" required minlength="3" maxlength="40"></label>
+        <label>Senha<input name="senha" id="loginPass" type="password" placeholder="Sua senha" autocomplete="off" spellcheck="false" required maxlength="128"></label>
+        <p class="hint" id="loginTypingHint">Digite o usuário e a senha. Por política deste sistema, a colagem não é permitida nesta tela.</p>
         <button class="btn primary full" type="submit" id="loginButton">Entrar no sistema</button>
       </form>
     </div>
@@ -49,7 +53,7 @@
               <label>Centro e depósito<select id="sectorSelect" required><option value="">Selecione um setor...</option></select></label>
               <label for="productCode">Produto</label>
               <div class="product-lookup">
-                <div class="input-action"><input id="productCode" placeholder="Código ou descrição" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="productSuggestions" required><button type="submit" class="btn secondary">Buscar</button></div>
+                <div class="input-action"><input id="productCode" placeholder="Código ou descrição" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="productSuggestions" required maxlength="160"><button type="submit" class="btn secondary">Buscar</button></div>
                 <div id="productSuggestions" class="suggestions" role="listbox" aria-label="Sugestões de produtos" hidden></div>
               </div>
             </form>
@@ -67,10 +71,10 @@
                 <label>2º Conferente<input id="secondChecker" type="text" maxlength="120" minlength="2" placeholder="Nome do conferente" autocomplete="off" required></label>
               </div>
               <div class="grid-4">
-                <label>Rua<input id="rua" type="number" min="1" step="1" placeholder="1" inputmode="numeric"></label>
-                <label>Zona<input id="zona" type="number" min="1" step="1" placeholder="1" inputmode="numeric"></label>
+                <label>Rua<input id="rua" type="number" min="1" step="1" placeholder="1" inputmode="numeric" max="999999999"></label>
+                <label>Zona<input id="zona" type="number" min="1" step="1" placeholder="1" inputmode="numeric" max="999999999"></label>
                 <label>Posição<input id="posicao" type="text" inputmode="text" maxlength="24" pattern="[A-Za-z0-9]{1,24}" placeholder="Ex.: A01001" autocapitalize="characters" autocomplete="off"></label>
-                <label>Palete<input id="palete" type="number" min="1" step="1" placeholder="1" inputmode="numeric"></label>
+                <label>Palete<input id="palete" type="number" min="1" step="1" placeholder="1" inputmode="numeric" max="999999999"></label>
               </div>
               <div class="count-unit-quantity-row">
                 <label class="count-unit-label" for="countUm">Unidade de Medida
@@ -79,7 +83,7 @@
                   </select>
                 </label>
                 <label class="count-quantity-label" for="quantity">Quantidade Contada
-                  <input id="quantity" type="text" inputmode="decimal" placeholder="Ex.: 1250,750" autocomplete="off" spellcheck="false" pattern="[0-9]+(,[0-9]+)?" title="Use apenas números e vírgula decimal, sem separador de milhar" aria-describedby="quantityFormatHint" required>
+                  <input id="quantity" type="text" inputmode="decimal" placeholder="Ex.: 1250,750" autocomplete="off" spellcheck="false" pattern="[0-9]+(,[0-9]+)?" title="Use apenas números e vírgula decimal, sem separador de milhar" aria-describedby="quantityFormatHint" required maxlength="30">
                 </label>
               </div>
               <p class="hint count-zero-hint" id="quantityFormatHint">Quantidade: digite somente números e, se houver decimais, use vírgula. Não digite ponto de milhar. Ex.: <strong>1250,750</strong>.</p>
@@ -99,7 +103,7 @@
           <div class="followup-filters">
             <div class="center-selector-wrap"><span class="center-label">Centro</span><div id="dashboardCenterButtons" class="center-segmented" role="group" aria-label="Selecione o centro do Dashboard"></div><input type="hidden" id="dashboardCenter" value=""></div>
             <label>Depósito<select id="dashboardDepot"><option value="">Todos os depósitos</option></select></label>
-            <label>Localizar produto<input type="search" id="dashboardQuery" placeholder="Código ou descrição" autocomplete="off"></label>
+            <label>Localizar produto<input type="search" id="dashboardQuery" placeholder="Código ou descrição" autocomplete="off" maxlength="160"></label>
             <button class="btn secondary" type="button" id="searchFollowup">Filtrar produtos</button>
           </div>
         </article>
@@ -213,13 +217,13 @@
         <article class="panel">
           <div class="panel-head locator-panel-head"><div><h3>Localizador de materiais</h3></div><button type="button" class="btn secondary locator-export-button supervisor-only" id="exportLocator">Exportar localizações · CSV</button></div>
           <form id="filterForm" class="filter-grid">
-            <label>Código<input id="filterCode" placeholder="Código SAP"></label>
-            <label>Centro<input id="filterCenter" placeholder="1025"></label>
-            <label>Depósito<input id="filterDepot" placeholder="1"></label>
-            <label>Rua<input id="filterRua" type="number" min="1"></label>
-            <label>Zona<input id="filterZona" type="number" min="1"></label>
+            <label>Código<input id="filterCode" placeholder="Código SAP" maxlength="80"></label>
+            <label>Centro<input id="filterCenter" placeholder="1025" maxlength="20"></label>
+            <label>Depósito<input id="filterDepot" placeholder="1" maxlength="20"></label>
+            <label>Rua<input id="filterRua" type="number" min="1" max="999999999"></label>
+            <label>Zona<input id="filterZona" type="number" min="1" max="999999999"></label>
             <label>Posição<input id="filterPosicao" type="text" maxlength="24" placeholder="Ex.: A01001" autocapitalize="characters"></label>
-            <label>Palete<input id="filterPalete" type="number" min="1"></label>
+            <label>Palete<input id="filterPalete" type="number" min="1" max="999999999"></label>
             <button class="btn primary filter-btn" type="submit">Pesquisar</button>
           </form>
           <div id="locatorLoading" class="operation-status secondary-status" role="status" aria-live="polite" hidden><span class="mini-spinner" aria-hidden="true"></span><span>Filtrando endereços físicos…</span></div>
@@ -235,7 +239,7 @@
         <article class="panel" id="counterPermissionsPanel">
           <div class="panel-head"><div><h3>Permissões de recontagem</h3><p class="hint">Autorize o mesmo apontador em outra rodada.</p></div><button type="button" id="refreshCounterPermissions" class="btn secondary small">Atualizar lista</button></div>
           <label for="counterPermissionSearch" class="counter-search-label">Buscar apontador</label>
-          <input type="search" id="counterPermissionSearch" class="counter-search" placeholder="Nome ou usuário" autocomplete="off">
+          <input type="search" id="counterPermissionSearch" class="counter-search" placeholder="Nome ou usuário" autocomplete="off" maxlength="120">
           <div id="counterPermissionStatus" class="operation-status secondary-status" role="status" aria-live="polite" hidden><span class="mini-spinner" aria-hidden="true"></span><span>Carregando permissões dos apontadores…</span></div>
           <div id="counterPermissionList" class="counter-permission-list" aria-live="polite"></div>
         </article>
@@ -312,7 +316,7 @@
         </article>
         <h3>Gerenciar usuários</h3>
         <div class="two-col">
-          <article class="panel"><h3>Novo usuário</h3><form id="userForm" class="stack"><label>Usuário<input id="newUsername" placeholder="JOAO.SILVA" minlength="3" required></label><label>Nome<input id="newName" required></label><label>Perfil<select id="newRole"><option value="APONTADOR">Apontador</option><option value="SUPERVISOR">Supervisor</option><option value="ADMIN">Administrador</option><option value="ESPECTADOR">Espectador</option></select></label><label>Senha inicial<input id="newPassword" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn primary" type="submit">Cadastrar usuário</button></form></article>
+          <article class="panel"><h3>Novo usuário</h3><form id="userForm" class="stack"><label>Usuário<input id="newUsername" placeholder="JOAO.SILVA" minlength="3" required maxlength="40"></label><label>Nome<input id="newName" required maxlength="120"></label><label>Perfil<select id="newRole"><option value="APONTADOR">Apontador</option><option value="SUPERVISOR">Supervisor</option><option value="ADMIN">Administrador</option><option value="ESPECTADOR">Espectador</option></select></label><label>Senha inicial<input id="newPassword" type="password" minlength="10" required autocomplete="new-password" maxlength="128"></label><button class="btn primary" type="submit">Cadastrar usuário</button></form></article>
           <article class="panel"><h3>Equipe autorizada</h3><div id="userList" class="people-list"></div></article>
         </div>
       </section>
@@ -434,6 +438,6 @@
       </div>
     </div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=etiquetas-controle-1"></script><script src="etiquetas.js?v=etiquetas-controle-1"></script>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=seguranca-input-1"></script><script src="etiquetas.js?v=etiquetas-controle-1"></script>
 </body>
 </html>
