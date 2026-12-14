@@ -39,7 +39,7 @@ function tagAtualizarCampos_(){
 }
 function tagPrevia_(){
   const a=$('tagStart').value.trim(),b=$('tagEnd').value.trim();
-  $('tagQuantityPreview').textContent=/^\\d{1,12}$/.test(a)&&/^\\d{1,12}$/.test(b)&&Number(a)>0&&Number(a)<=Number(b)
+  $('tagQuantityPreview').textContent=/^\d{1,12}$/.test(a)&&/^\d{1,12}$/.test(b)&&Number(a)>0&&Number(a)<=Number(b)
     ?'Faixa inclusiva: '+num(Number(b)-Number(a)+1)+' etiquetas, considerando início e fim.'
     :'Informe o intervalo inicial e final. Os dois números entram no total.';
 }
@@ -76,7 +76,7 @@ function tagPrepararMovimentacao_(event){
   if(state.usuario?.perfil!=='ADMIN'||tagUI.busy)return;
   const tipo=$('tagAction').value,inicio=$('tagStart').value.trim(),fim=$('tagEnd').value.trim(),
     origem=$('tagOrigin').value,destino=$('tagDestination').value,motivo=$('tagReason').value.trim();
-  if(!/^\\d{1,12}$/.test(inicio)||!/^\\d{1,12}$/.test(fim)||Number(inicio)<1||Number(inicio)>Number(fim)){
+  if(!/^\d{1,12}$/.test(inicio)||!/^\d{1,12}$/.test(fim)||Number(inicio)<1||Number(inicio)>Number(fim)){
     toast('Digite uma faixa de etiquetas válida.','error');return;
   }
   if(tipo!=='ALOCAR'&&(!origem||motivo.length<5)){
