@@ -14,7 +14,8 @@ const METHODS = new Set([
   'listarUsuarios','cadastrarUsuario','atualizarConfiguracao',
   'estadoAmbiente','limparDadosTeste','iniciarInventarioOficial',
   'previsualizarAtualizacaoSAP','atualizarBaseSAP','exportarListaRecontagem',
-  'listarPermissoesContadores','definirPermissaoContador','exportarRelatorioInventario','exportarLocalizador'
+  'listarPermissoesContadores','definirPermissaoContador','exportarRelatorioInventario','exportarLocalizador',
+  'movimentarEtiquetas','listarControleEtiquetas','resumoEtiquetasDeposito'
 ]);
 function reply(payload){window.top.postMessage({app:'inventario-sap',channel:CHANNEL,...payload},ALLOWED_ORIGIN);}
 window.addEventListener('message',event=>{

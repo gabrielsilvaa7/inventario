@@ -818,5 +818,56 @@ assert.equal(manyFinance.divergencias.length,47);
 assert.equal(manyFinance.divergencias[0].diferenca,10);
 
 
+
+// Controle de faixas inclusivas: atribuição, transferência, retirada, baixa e auditoria.
+assert.equal(env.faixaEtiquetas_('002000','003500').total,1501,
+  'Os extremos são inclusivos: 2000..3500 totaliza 1501.');
+assert.equal(env.normalizarNumeroEtiqueta_('2000'),'002000');
+fail(()=>env.faixaEtiquetas_('003500','002000'),/inicial/);
+fail(()=>env.faixaEtiquetas_('0','000001'),/Etiqueta inválida/);
+const tagPayload=(tipo,ini,fim,orig='1',dest='1',reason='Redistribuição documentada')=>({
+  token,tipo,inicio:ini,fim,motivo:reason,
+  centro_origem:'1025',deposito_origem:orig,centro_destino:'1025',deposito_destino:dest
+});
+fail(()=>env.movimentarEtiquetas({...tagPayload('ALOCAR','500000','500020'),token:espectador}),/administrador/);
+fail(()=>env.resumoEtiquetasDeposito({token:espectador,centro:'1025',deposito:'1'}),/supervisor/);
+const aTag=env.movimentarEtiquetas(tagPayload('ALOCAR','500000','500050'));
+assert.equal(aTag.quantidade,51);
+const rTag=env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'});
+assert.equal(rTag.distribuidas,0);
+const firstTags=env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'});
+assert.equal(firstTags.configurado,false);
+fail(()=>env.movimentarEtiquetas(tagPayload('ALOCAR','500020','500055')),/atribuídas|baixadas|sobreposição/);
+const transfer=env.movimentarEtiquetas(tagPayload('TRANSFERIR','500020','500030','1','9'));
+assert.equal(transfer.quantidade,11);
+assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'1'}).distribuidas,40);
+assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'}).distribuidas,11);
+const damaged=env.movimentarEtiquetas(tagPayload('BAIXAR','500025','500027','9','','Etiquetas rasuradas na operação'));
+assert.equal(damaged.quantidade,3);
+assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'}).baixadas,3);
+fail(()=>env.movimentarEtiquetas(tagPayload('TRANSFERIR','500026','500026','9','1')),/pertence integralmente/);
+fail(()=>env.movimentarEtiquetas(tagPayload('ALOCAR','500026','500026')),/baixadas/);
+env.movimentarEtiquetas(tagPayload('RETIRAR','500028','500030','9','','Realocação para origem'));
+assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'}).distribuidas,8);
+env.movimentarEtiquetas(tagPayload('ALOCAR','500028','500030','9','1'));
+assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'1'}).distribuidas,43);
+const adminTags=env.listarControleEtiquetas({token});
+assert(adminTags.setores.some(x=>x.centro==='1025'&&x.deposito==='9'));
+assert(adminTags.movimentos.some(x=>x.tipo==='BAIXAR'));
+fail(()=>env.listarControleEtiquetas({token:espectador}),/administrador/);
+// Não pode transferir etiqueta que já foi apontada no mesmo inventário.
+const usadosOutrosSetores=new Set(env.table_('CONTAGENS')
+  .filter(c=>c.inventario_id===installed.inventario_id&&(c.centro!=='1025'||c.deposito!=='1'))
+  .map(c=>Number(c.etiqueta)));
+const usado=env.table_('CONTAGENS').find(c=>c.inventario_id===installed.inventario_id
+  &&c.centro==='1025'&&c.deposito==='1'&&!usadosOutrosSetores.has(Number(c.etiqueta)));
+assert(usado,'É necessário haver contagem exclusiva do depósito para validar proteção de transferência.');
+const etiquetaUsada=String(usado.etiqueta).padStart(6,'0');
+env.movimentarEtiquetas(tagPayload('ALOCAR',etiquetaUsada,etiquetaUsada));
+fail(()=>env.movimentarEtiquetas(tagPayload('TRANSFERIR',etiquetaUsada,etiquetaUsada,'1','9')),/já apontada/);
+const usadoSum=env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'1'});
+assert(usadoSum.apontadas>=1,'O progresso conta etiquetas efetivamente apontadas.');
+assert(usadoSum.fora_da_faixa>=0);
+
 env.sair({token});fail(()=>env.sessaoAtual({token}),/expirada|inválida/);
 console.log('OK: UMs distintas de toda a base, seleção obrigatória e validação contra a UM SAP; testes de contagem, etiquetas, recontagens, relatórios e inventário preservados.');
