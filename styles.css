@@ -523,3 +523,84 @@
   .finance-detail-scroll{max-height:54vh}
   .finance-detail-table{font-size:.76rem}
 }
+
+
+/* Distribuição e baixa de etiquetas — Administração */
+.etiquetas-admin-panel{margin-top:14px}
+.etiquetas-admin-panel h4{font-size:.98rem;color:var(--navy);margin:22px 0 10px}
+.tag-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.tag-form-grid label{min-width:0}
+.tag-form-grid input,.tag-form-grid select{width:100%;min-width:0}
+.tag-movement-form{padding:16px;margin-top:12px;background:#f6f9fd;border:1px solid #dfe8f2;border-radius:13px}
+.tag-movement-form label[hidden]{display:none}
+.tag-movement-form .hint{margin:0;font-size:.8rem}
+.tag-movement-form button[type=submit]{width:fit-content;max-width:100%}
+.tag-admin-table,.tag-history-table{width:100%;border-collapse:collapse;font-size:.82rem}
+.tag-admin-table th,.tag-admin-table td,.tag-history-table th,.tag-history-table td{
+  border-bottom:1px solid #e4ebf4;padding:11px 12px;text-align:left;vertical-align:middle
+}
+.tag-admin-table th,.tag-history-table th{background:#eef4fa;color:#304f71;white-space:nowrap}
+.tag-admin-table td:nth-child(n+3){font-variant-numeric:tabular-nums}
+.tag-history-table td small{display:block;color:var(--muted);max-width:260px;margin-top:4px;line-height:1.4}
+.tag-admin-warning{display:block;color:#a06609;margin-top:5px;font-weight:700}
+.tag-confirm-dialog .round-dialog-details{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tag-confirm-dialog .round-dialog-details div:last-child{grid-column:1/-1}
+.tag-confirm-dialog .round-dialog-details strong{overflow-wrap:anywhere}
+
+/* Botão do depósito e painel imersivo de acompanhamento de etiquetas */
+.sector-depot-tag-btn{
+  padding:9px 11px;border:1px solid #bfd0e5;border-radius:8px;
+  background:#f1f6fc;color:#1b507c;font-weight:800;font:inherit;cursor:pointer;white-space:nowrap
+}
+.sector-depot-tag-btn span{font-size:1.05em;margin-left:4px}
+.sector-depot-tag-btn:hover{background:#e1edf9;border-color:#8aaccf}
+.sector-depot-tag-btn:focus-visible{outline:3px solid #2675ba;outline-offset:2px}
+.tag-progress-dialog{
+  width:min(790px,calc(100% - 26px));max-width:790px;max-height:90vh;
+  padding:28px;overflow-y:auto;border-radius:22px
+}
+.tag-progress-dialog::backdrop{
+  background:rgba(6,16,34,.77);
+  -webkit-backdrop-filter:blur(9px);
+  backdrop-filter:blur(9px)
+}
+.tag-progress-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:15px}
+.tag-progress-head .eyebrow{margin-bottom:7px}
+.tag-progress-head h2{font-size:1.55rem;line-height:1.25;color:#1c3c5f;margin:0 0 8px}
+.tag-progress-head .hint{margin:0}
+.tag-progress-head button{flex-shrink:0}
+.tag-progress-number{text-align:center;display:grid;gap:5px;margin:20px 0 18px}
+.tag-progress-number strong{font-size:clamp(2.8rem,7vw,4.2rem);font-weight:850;line-height:1;color:#1c3c5f;font-variant-numeric:tabular-nums}
+.tag-progress-number span{font-size:.86rem;color:var(--muted);font-weight:650}
+.tag-progress-chart{
+  height:40px;background:#e6edf6;border-radius:14px;overflow:hidden;
+  display:flex;width:100%;border:1px solid #d9e3ef;box-shadow:inset 0 2px 5px #263f5514
+}
+.tag-progress-chart span{height:100%;display:block;min-width:0;transition:width .45s ease-out}
+.tag-chart-used{background:#217d5b}
+.tag-chart-damaged{background:#d35e55}
+.tag-chart-free{background:#e3ab43}
+.tag-progress-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:16px;margin:13px 0 20px;font-size:.79rem;color:var(--muted)}
+.tag-progress-legend span{display:inline-flex;align-items:center;gap:6px}
+.tag-key{width:10px;height:10px;border-radius:3px;display:inline-block}
+.tag-key.used{background:#217d5b}.tag-key.damaged{background:#d35e55}.tag-key.free{background:#e3ab43}
+.tag-progress-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin-bottom:18px}
+.tag-progress-stats>div{min-width:0;display:grid;gap:9px;border:1px solid #dce5f0;border-radius:12px;padding:13px;background:#f8fafc}
+.tag-progress-stats span{font-size:.76rem;color:var(--muted);font-weight:750}
+.tag-progress-stats strong{font-size:1.45rem;color:var(--navy);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#tagProgressWarning{border:1px solid #e8c27b;color:#805700;padding:11px 13px;border-radius:9px;background:#fff9ec;margin-bottom:16px}
+.tag-progress-ranges{border-top:1px solid #e3ebf3;padding-top:12px}
+.tag-progress-ranges h3{font-size:.92rem;margin:5px 0 12px}
+.tag-range{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e5edf5;font-size:.82rem}
+.tag-range span{font-variant-numeric:tabular-nums;font-weight:700;color:#1d4e77}
+.tag-range strong{font-size:.78rem;color:var(--muted);font-weight:700}
+@media(max-width:900px){.tag-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:670px){
+  .tag-form-grid{grid-template-columns:1fr}
+  .tag-progress-dialog{width:calc(100% - 14px);padding:19px 14px;max-height:94vh}
+  .tag-progress-head h2{font-size:1.2rem}
+  .tag-progress-head button{padding:9px 12px}
+  .tag-progress-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tag-progress-stats strong{font-size:1.2rem}
+  .tag-range{align-items:flex-start;flex-direction:column;gap:4px}
+}
