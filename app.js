@@ -108,7 +108,7 @@ async function enterApp(){
   switchTab(tab,false);
   show('appPage');await refreshContext();
   // Dashboard volumoso é carregado somente quando solicitado; login/contagem ficam mais rápidos.
-  if(state.usuario.perfil==='ADMIN')await Promise.all([refreshUsers(),refreshEnvironment()]);
+  if(state.usuario.perfil==='ADMIN')await Promise.all([refreshUsers(),refreshEnvironment(),carregarControleEtiquetas_()]);
   if((state.tab==='painel'||state.tab==='supervisao')&&canViewDashboard())await refreshDashboard();
   if(state.tab==='supervisao')refreshCounterPermissions();
 }
@@ -131,7 +131,8 @@ function applyRole(){
 function switchTab(tab,load=true){if(!canAccessTab(tab))return;state.tab=tab;
   document.querySelectorAll('.tab').forEach(n=>n.classList.toggle('active',n.dataset.tab===tab));document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id==='tab-'+tab));
   if(load&&(tab==='painel'||tab==='supervisao')&&!state.dashboard)refreshDashboard();
-  if(load&&tab==='supervisao')refreshCounterPermissions();}
+  if(load&&tab==='supervisao')refreshCounterPermissions();
+  if(load&&tab==='usuarios'&&state.usuario?.perfil==='ADMIN')carregarControleEtiquetas_();}
 async function refreshContext(){
   const next=await api('carregarContexto');
   const signature=JSON.stringify([next.inventario?.id,(next.setores||[]).map(x=>[x.centro,x.deposito,x.rodada_id,x.status])]);
@@ -142,6 +143,7 @@ async function refreshContext(){
   const prev=$('sectorSelect').value;$('sectorSelect').innerHTML='<option value="">Selecione centro e depósito...</option>'+state.context.setores.map(x=>`<option value="${safe(x.centro+'|'+x.deposito)}">Centro ${safe(x.centro)} · Depósito ${safe(x.deposito||'Não informado')}</option>`).join('');
   if([...$('sectorSelect').options].some(x=>x.value===prev))$('sectorSelect').value=prev;
   renderDashboardSectorOptions();
+  if(state.usuario?.perfil==='ADMIN')popularSetoresEtiquetas_();
   if(canCount()&&$('sectorSelect').value)preloadCatalog();
 }
 function renderModeBadge(mode){
@@ -969,7 +971,7 @@ function pintarTabelaSupervisao(data){
 
     const progress=`<div class="sector-progress" role="progressbar" aria-label="Progresso da ${num(r.numero)}ª contagem" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><div class="sector-progress-top"><strong>${percent}%</strong><span>${num(r.produtos_registrados)} de ${num(r.total_alvo)} produtos</span></div><div class="sector-progress-track"><div class="sector-progress-fill ${percent===100?'complete':''}" style="width:${percent}%"></div></div></div>`;
     const recommendation=`<button type="button" class="sector-recommendation sector-result-trigger ${indicador.classe}" data-sector-result-center="${safe(r.centro)}" data-sector-result-depot="${safe(r.deposito)}" aria-label="Abrir listas e relatórios do centro ${safe(r.centro)}, depósito ${safe(r.deposito)}: ${safe(indicador.texto)}"><span class="sector-recommendation-dot" aria-hidden="true"></span><span class="sector-result-content"><strong>${safe(indicador.texto)}</strong><small>${safe(indicador.nota)}</small><small class="sector-result-action">Ver arquivos <span aria-hidden="true">↗</span></small></span></button>`;
-    return `<tr><td><strong>${safe(r.centro)}</strong></td><td>${safe(r.deposito)}</td><td>${safe(r.numero)}ª</td><td><span class="tag ${r.status==='ABERTA'?'warn':'end'}">${safe(r.status)}</span></td><td>${progress}</td><td>${num(r.faltando_total)}${r.faltando_total?'<div class="tiny">Ex.: '+safe(r.produtos_faltando.slice(0,3).join(', '))+'</div>':''}</td><td>${recommendation}</td><td>${action}</td></tr>`;
+    return `<tr><td><strong>${safe(r.centro)}</strong></td><td><button type="button" class="sector-depot-tag-btn" data-tags-center="${safe(r.centro)}" data-tags-depot="${safe(r.deposito)}" title="Visualizar etiquetas do depósito" aria-label="Visualizar etiquetas do centro ${safe(r.centro)} depósito ${safe(r.deposito)}">${safe(r.deposito)} <span aria-hidden="true">▥</span></button></td><td>${safe(r.numero)}ª</td><td><span class="tag ${r.status==='ABERTA'?'warn':'end'}">${safe(r.status)}</span></td><td>${progress}</td><td>${num(r.faltando_total)}${r.faltando_total?'<div class="tiny">Ex.: '+safe(r.produtos_faltando.slice(0,3).join(', '))+'</div>':''}</td><td>${recommendation}</td><td>${action}</td></tr>`;
   }).join(''):'<tr><td colspan="8" class="empty">Nenhum setor disponível.</td></tr>';
 
 }
