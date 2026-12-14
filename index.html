@@ -319,6 +319,19 @@
     </div>
   </main>
 
+  <dialog id="tagConfirmDialog" class="round-action-dialog tag-confirm-dialog" aria-labelledby="tagConfirmTitle" aria-describedby="tagConfirmDescription">
+    <div class="round-dialog-head">
+      <span class="round-dialog-icon" aria-hidden="true">▣</span>
+      <div><span class="eyebrow">CONFIRMAÇÃO · ADMINISTRAÇÃO</span><h2 id="tagConfirmTitle">Confirmar movimentação</h2></div>
+    </div>
+    <p id="tagConfirmDescription">Verifique os dados antes de registrar a movimentação de etiquetas.</p>
+    <div id="tagConfirmDetails" class="round-dialog-details"></div>
+    <p id="tagConfirmStatus" class="hint" aria-live="polite"></p>
+    <div class="round-dialog-actions">
+      <button type="button" id="tagConfirmCancel" class="btn secondary">Cancelar</button>
+      <button type="button" id="tagConfirmSubmit" class="btn primary">Confirmar operação</button>
+    </div>
+  </dialog>
   <dialog id="tagProgressDialog" class="round-action-dialog tag-progress-dialog" aria-labelledby="tagProgressTitle" aria-describedby="tagProgressDescription">
     <div class="tag-progress-head">
       <div>
