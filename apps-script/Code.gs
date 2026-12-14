@@ -14,7 +14,8 @@ const SCHEMA = {
   RESULTADOS: ['resultado_id','inventario_id','rodada_id','numero','codigo','centro','deposito','quantidade_sap','quantidade_contada','diferenca','status','fechado_em'],
   APROVACOES: ['aprovacao_id','resultado_id','inventario_id','codigo','centro','deposito','quantidade_sap','quantidade_contada','diferenca','motivo','aprovador','aprovado_em'],
   CONFIG: ['chave','valor'],
-  AUDITORIA: ['evento_id','data_hora','usuario','acao','entidade','referencia','detalhes']
+  AUDITORIA: ['evento_id','data_hora','usuario','acao','entidade','referencia','detalhes'],
+  ETIQUETAS_MOVIMENTOS: ['movimento_id','inventario_id','tipo','centro_origem','deposito_origem','centro_destino','deposito_destino','inicio','fim','motivo','usuario','data_hora']
 };
 const DEFAULT_CONFIG = {PERMITIR_MESMO_CONTADOR_ENTRE_RODADAS:'NAO'};
 // O modo oficial é irreversível pela aplicação. Fonte da verdade: Propriedades do script (privadas).
@@ -572,6 +573,19 @@ function salvarContagem(d){return withLock_(()=>{
     segundoConferente=validarConferente_(d.segundo_conferente,'2º Conferente'),
     etiqueta=validarEtiqueta_(d.etiqueta);
   if(norm_(primeiroConferente)===norm_(segundoConferente))throw Error('Informe dois conferentes distintos.');
+  // Controle progressivo: depósitos com faixas configuradas exigem etiqueta
+  // atribuída e não baixada. Depósitos sem faixa mantêm compatibilidade legado.
+  const movimentosEtiquetas=lerMovimentosEtiquetas_();
+  if(movimentosEtiquetas.some(m=>str_(m.inventario_id)===str_(inv.inventario_id))){
+    const estadoEtiquetas=reconstruirEtiquetas_(movimentosEtiquetas,inv.inventario_id);
+    const setorConfigurado=estadoEtiquetas.atribuicoes.concat(estadoEtiquetas.danificadas)
+      .some(x=>pertenceAoSetor_(x,center,depot));
+    if(setorConfigurado){
+      const numero=Number(etiqueta),atribuida=estadoEtiquetas.atribuicoes.some(x=>
+        pertenceAoSetor_(x,center,depot)&&conterEtiquetaEmFaixa_(numero,x));
+      if(!atribuida)throw Error('Etiqueta não disponível para este centro/depósito: fora da distribuição, transferida ou baixada.');
+    }
+  }
   const existentes=registros;
   const etiquetaNormalizada=etiquetaChave_(etiqueta);
   for(const lancamento of existentes){
@@ -588,6 +602,214 @@ function salvarContagem(d){return withLock_(()=>{
     data_contagem:dataContagem,primeiro_conferente:primeiroConferente,segundo_conferente:segundoConferente,etiqueta,um});
   return {ok:true,duplicado:false,lancamento_id:id};
 });}
+
+/** CONTROLE DE ETIQUETAS — ledger por faixas inclusivas, sem gerar uma linha por número.
+ * Instalação incremental: a nova aba só é criada durante a primeira operação administrativa.
+ * O cadastro preserva a numeração (zeros à esquerda); a comparação usa inteiros seguros.
+ */
+function normalizarNumeroEtiqueta_(valor){
+  const raw=str_(valor);
+  if(!/^\\d{1,12}$/.test(raw)||Number(raw)<1||!Number.isSafeInteger(Number(raw)))
+    throw Error('Etiqueta inválida: informe de 1 a 12 dígitos e um número maior que zero.');
+  return raw.padStart(6,'0');
+}
+function faixaEtiquetas_(ini,fim){
+  const inicio=normalizarNumeroEtiqueta_(ini),final=normalizarNumeroEtiqueta_(fim),
+    a=Number(inicio),b=Number(final);
+  if(a>b)throw Error('A etiqueta inicial não pode ser maior que a final.');
+  const largura=Math.max(inicio.length,final.length,6);
+  return {inicio:String(a).padStart(largura,'0'),fim:String(b).padStart(largura,'0'),a,b,total:b-a+1};
+}
+function garantirPlanilhaEtiquetas_(){
+  const banco=db_();
+  if(banco.getSheetByName('ETIQUETAS_MOVIMENTOS'))return;
+  const sheet=banco.insertSheet('ETIQUETAS_MOVIMENTOS');
+  const colunas=SCHEMA.ETIQUETAS_MOVIMENTOS;
+  sheet.getRange(1,1,1,colunas.length).setValues([colunas]);
+  sheet.setFrozenRows(1);
+  sheet.getRange(1,1,1,colunas.length).setBackground('#edf1f5').setFontWeight('bold');
+  // Intervalos com zeros iniciais são textos, não números.
+  sheet.getRange(2,8,Math.max(1,sheet.getMaxRows()-1),2).setNumberFormat('@');
+}
+function lerMovimentosEtiquetas_(){
+  if(!db_().getSheetByName('ETIQUETAS_MOVIMENTOS'))return [];
+  return table_('ETIQUETAS_MOVIMENTOS');
+}
+function setoresInventarioEtiquetas_(inv){
+  return new Set(table_('RODADAS').filter(r=>str_(r.inventario_id)===str_(inv))
+    .map(r=>str_(r.centro)+'|'+str_(r.deposito)));
+}
+function conterEtiquetaEmFaixa_(num,faixa){return num>=faixa.a&&num<=faixa.b;}
+function sobreposicaoEtiquetas_(a,b){return a.a<=b.b&&b.a<=a.b;}
+function pertenceAoSetor_(faixa,centro,deposito){
+  return faixa.centro===centro&&faixa.deposito===deposito;
+}
+function faixaCobertaEtiquetas_(partes,faixa,centro,deposito){
+  const segmentos=partes.filter(x=>pertenceAoSetor_(x,centro,deposito)&&sobreposicaoEtiquetas_(x,faixa))
+    .sort((x,y)=>x.a-y.a);
+  let esperado=faixa.a;
+  for(const trecho of segmentos){
+    if(trecho.a>esperado)return false;
+    esperado=Math.max(esperado,trecho.b+1);
+    if(esperado>faixa.b)return true;
+  }
+  return false;
+}
+function retirarFaixaEtiquetas_(segmentos,faixa,centro,deposito){
+  const resultado=[];
+  for(const s of segmentos){
+    if(!pertenceAoSetor_(s,centro,deposito)||!sobreposicaoEtiquetas_(s,faixa)){
+      resultado.push(s);continue;
+    }
+    if(s.a<faixa.a)resultado.push({...s,b:faixa.a-1});
+    if(s.b>faixa.b)resultado.push({...s,a:faixa.b+1});
+  }
+  return resultado;
+}
+function reconstruirEtiquetas_(movimentos,invId){
+  let atribuicoes=[],danificadas=[];
+  for(const m of movimentos){
+    if(str_(m.inventario_id)!==str_(invId))continue;
+    const tipo=str_(m.tipo),r=faixaEtiquetas_(m.inicio,m.fim);
+    const origemCentro=str_(m.centro_origem),origemDeposito=str_(m.deposito_origem),
+      destinoCentro=str_(m.centro_destino),destinoDeposito=str_(m.deposito_destino);
+    if(tipo==='ALOCAR'){
+      if(atribuicoes.some(x=>sobreposicaoEtiquetas_(x,r))||danificadas.some(x=>sobreposicaoEtiquetas_(x,r)))
+        throw Error('Existem etiquetas já atribuídas ou baixadas nesta faixa.');
+      atribuicoes.push({a:r.a,b:r.b,centro:destinoCentro,deposito:destinoDeposito});
+      continue;
+    }
+    if(!['TRANSFERIR','RETIRAR','BAIXAR'].includes(tipo))
+      throw Error('Movimento de etiqueta inválido na planilha: '+tipo);
+    if(!faixaCobertaEtiquetas_(atribuicoes,r,origemCentro,origemDeposito))
+      throw Error('A faixa informada não pertence integralmente ao centro/depósito de origem.');
+    atribuicoes=retirarFaixaEtiquetas_(atribuicoes,r,origemCentro,origemDeposito);
+    if(tipo==='TRANSFERIR'){
+      if(atribuicoes.some(x=>sobreposicaoEtiquetas_(x,r))||danificadas.some(x=>sobreposicaoEtiquetas_(x,r)))
+        throw Error('Transferência geraria sobreposição de etiquetas.');
+      atribuicoes.push({a:r.a,b:r.b,centro:destinoCentro,deposito:destinoDeposito});
+    }else if(tipo==='BAIXAR'){
+      danificadas.push({a:r.a,b:r.b,centro:origemCentro,deposito:origemDeposito});
+    }
+  }
+  return {atribuicoes,danificadas};
+}
+function etiquetasUsadasSetor_(contagens,invId,centro,deposito){
+  const etiquetas=new Set();
+  for(const c of contagens){
+    if(str_(c.inventario_id)!==str_(invId)||str_(c.centro)!==centro||str_(c.deposito)!==deposito)continue;
+    const raw=str_(c.etiqueta);
+    if(/^\\d{1,12}$/.test(raw))etiquetas.add(Number(raw));
+  }
+  return etiquetas;
+}
+function resumoEtiquetasCalculado_(estado,contagens,invId,centro,deposito){
+  const faixas=estado.atribuicoes.filter(f=>pertenceAoSetor_(f,centro,deposito)).sort((a,b)=>a.a-b.a);
+  const baixas=estado.danificadas.filter(f=>pertenceAoSetor_(f,centro,deposito)).sort((a,b)=>a.a-b.a);
+  const totalAtivo=faixas.reduce((n,r)=>n+r.b-r.a+1,0);
+  const totalBaixado=baixas.reduce((n,r)=>n+r.b-r.a+1,0);
+  const historico=etiquetasUsadasSetor_(contagens,invId,centro,deposito);
+  let usadas=0,foraDaFaixa=0;
+  for(const tag of historico){
+    if(faixas.some(x=>conterEtiquetaEmFaixa_(tag,x)))usadas++;
+    else foraDaFaixa++;
+  }
+  const total=totalAtivo+totalBaixado,disponiveis=totalAtivo-usadas;
+  return {
+    centro,deposito,configurado:total>0,distribuidas:total,apontadas:usadas,
+    baixadas:totalBaixado,disponiveis,fora_da_faixa:foraDaFaixa,
+    percentual:total?Math.round(usadas/total*1000)/10:null,
+    faixas:faixas.map(x=>({inicio:String(x.a).padStart(6,'0'),fim:String(x.b).padStart(6,'0'),total:x.b-x.a+1})),
+    faixas_baixadas:baixas.map(x=>({inicio:String(x.a).padStart(6,'0'),fim:String(x.b).padStart(6,'0'),total:x.b-x.a+1}))
+  };
+}
+/** Administrador: distribuição, realocação e baixa por faixa, com histórico imutável.
+ * Uma etiqueta já utilizada nunca pode sair de seu depósito nem ser baixada.
+ */
+function movimentarEtiquetas(d){return withLock_(()=>{
+  exigirSemLimpeza_();
+  const u=auth_(d.token);requireAdmin_(u);
+  const inv=activeInventory_(),tipo=norm_(d.tipo);
+  if(!['ALOCAR','TRANSFERIR','RETIRAR','BAIXAR'].includes(tipo))throw Error('Operação de etiquetas inválida.');
+  const faixa=faixaEtiquetas_(d.inicio,d.fim),
+    origemCentro=str_(d.centro_origem),origemDeposito=str_(d.deposito_origem),
+    destinoCentro=str_(d.centro_destino),destinoDeposito=str_(d.deposito_destino),
+    motivo=str_(d.motivo);
+  const setores=setoresInventarioEtiquetas_(inv.inventario_id);
+  const origem=origemCentro+'|'+origemDeposito,destino=destinoCentro+'|'+destinoDeposito;
+  if(tipo==='ALOCAR'||tipo==='TRANSFERIR'){
+    if(!setores.has(destino))throw Error('Centro/depósito de destino não encontrado no inventário ativo.');
+  }
+  if(tipo!=='ALOCAR'&&!setores.has(origem))
+    throw Error('Centro/depósito de origem não encontrado no inventário ativo.');
+  if(tipo==='TRANSFERIR'&&origem===destino)
+    throw Error('Informe um depósito de destino diferente da origem.');
+  if(tipo!=='ALOCAR'&&motivo.length<5)
+    throw Error('Informe o motivo da transferência, retirada ou baixa (mínimo 5 caracteres).');
+  const historico=lerMovimentosEtiquetas_(),estado=reconstruirEtiquetas_(historico,inv.inventario_id);
+  const evento={
+    movimento_id:uuid_(),inventario_id:inv.inventario_id,tipo,centro_origem:origemCentro,
+    deposito_origem:origemDeposito,centro_destino:destinoCentro,deposito_destino:destinoDeposito,
+    inicio:faixa.inicio,fim:faixa.fim,motivo,usuario:u.usuario,data_hora:iso_()
+  };
+  // Validação de sobreposição e propriedade antes de escrever qualquer dado.
+  const proximo=reconstruirEtiquetas_([...historico,evento],inv.inventario_id);
+  const contagens=table_('CONTAGENS').filter(x=>str_(x.inventario_id)===str_(inv.inventario_id));
+  if(tipo==='ALOCAR'){
+    for(const c of contagens){
+      const numero=Number(c.etiqueta);
+      if(Number.isSafeInteger(numero)&&conterEtiquetaEmFaixa_(numero,faixa)
+        &&(str_(c.centro)!==destinoCentro||str_(c.deposito)!==destinoDeposito))
+        throw Error('Há etiquetas desta faixa já apontadas em outro depósito. Não é possível atribuí-las.');
+    }
+  }else{
+    for(const c of contagens){
+      const numero=Number(c.etiqueta);
+      if(Number.isSafeInteger(numero)&&conterEtiquetaEmFaixa_(numero,faixa)
+        &&str_(c.centro)===origemCentro&&str_(c.deposito)===origemDeposito)
+        throw Error('A faixa contém etiqueta já apontada. Transfira, retire ou baixe somente etiquetas não utilizadas.');
+    }
+  }
+  garantirPlanilhaEtiquetas_();
+  const campos=SCHEMA.ETIQUETAS_MOVIMENTOS.map(c=>evento[c]);
+  appendMany_('ETIQUETAS_MOVIMENTOS',[campos]);
+  writeAudit_(u.usuario,'ETIQUETAS_'+tipo,'ETIQUETAS',evento.movimento_id,{
+    faixa:[faixa.inicio,faixa.fim],quantidade:faixa.total,origem,destino,motivo
+  });
+  const setor=tipo==='ALOCAR'||tipo==='TRANSFERIR'?destino:origem;
+  const [centro,deposito]=setor.split('|');
+  return {ok:true,tipo,quantidade:faixa.total,faixa:{inicio:faixa.inicio,fim:faixa.fim},
+    resumo:resumoEtiquetasCalculado_(proximo,contagens,inv.inventario_id,centro,deposito)};
+});}
+function listarControleEtiquetas(d){
+  exigirSemLimpeza_();const u=auth_(d.token);requireAdmin_(u);
+  const inv=activeInventory_(),movimentos=lerMovimentosEtiquetas_()
+    .filter(x=>str_(x.inventario_id)===str_(inv.inventario_id));
+  const estado=reconstruirEtiquetas_(movimentos,inv.inventario_id);
+  const contagens=table_('CONTAGENS').filter(x=>str_(x.inventario_id)===str_(inv.inventario_id));
+  const setores=[...setoresInventarioEtiquetas_(inv.inventario_id)].sort();
+  return {setores:setores.map(s=>{
+      const [centro,deposito]=s.split('|');
+      return resumoEtiquetasCalculado_(estado,contagens,inv.inventario_id,centro,deposito);
+    }),
+    movimentos:movimentos.slice(-50).reverse().map(x=>({
+      tipo:str_(x.tipo),centro_origem:str_(x.centro_origem),deposito_origem:str_(x.deposito_origem),
+      centro_destino:str_(x.centro_destino),deposito_destino:str_(x.deposito_destino),
+      inicio:str_(x.inicio),fim:str_(x.fim),usuario:str_(x.usuario),
+      motivo:str_(x.motivo),data_hora:str_(x.data_hora)
+    }))
+  };
+}
+function resumoEtiquetasDeposito(d){
+  exigirSemLimpeza_();const u=auth_(d.token);requireSupervisor_(u);
+  const inv=activeInventory_(),centro=str_(d.centro),deposito=str_(d.deposito);
+  if(!setoresInventarioEtiquetas_(inv.inventario_id).has(centro+'|'+deposito))
+    throw Error('Centro e depósito não encontrados no inventário ativo.');
+  const estado=reconstruirEtiquetas_(lerMovimentosEtiquetas_(),inv.inventario_id),
+    contagens=table_('CONTAGENS').filter(x=>str_(x.inventario_id)===str_(inv.inventario_id));
+  return resumoEtiquetasCalculado_(estado,contagens,inv.inventario_id,centro,deposito);
+}
+
 /** Progresso global: cada Código + Centro + Depósito conta apenas uma vez, inclusive contagem zero.
  * Não utiliza a quantidade de unidades, nem exige que a rodada esteja encerrada.
  */
