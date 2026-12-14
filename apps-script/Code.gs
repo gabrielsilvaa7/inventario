@@ -72,11 +72,27 @@ function validarDataContagem_(valor){
   if(!Number.isFinite(dt.getTime())||dt.toISOString().slice(0,10)!==data)throw Error('Data da contagem inválida.');
   return data;
 }
-function validarConferente_(valor,rotulo){
-  const nome=str_(valor);
-  if(nome.length<2||nome.length>120)throw Error(rotulo+' deve conter de 2 a 120 caracteres.');
-  return nome;
+function validarConferente_(valor,rotulo){return textoSeguro_(valor,rotulo,2,120,false);}
+
+/** Campos digitados manualmente: limites reais no servidor e proteção contra
+ * HTML/JS e fórmulas em células Google Sheets. O escaping na interface continua
+ * obrigatório mesmo após a validação.
+ */
+function textoSeguro_(valor,rotulo,min,max,multilinha){
+  if(typeof valor!=='string')throw Error(rotulo+' inválido: informe texto.');
+  const texto=valor.trim();
+  if(texto.length<min||texto.length>max)throw Error(rotulo+' deve ter entre '+min+' e '+max+' caracteres.');
+  if(/[<>]/.test(texto)||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(texto)
+    ||(!multilinha&&/[\r\n\t]/.test(texto))||/^[=+@-]/.test(texto))
+    throw Error(rotulo+' contém caracteres não permitidos.');
+  return texto;
 }
+function limitarFiltro_(valor,rotulo,max){
+  const texto=str_(valor);
+  if(texto.length>max)throw Error(rotulo+' excede o limite de '+max+' caracteres.');
+  return texto;
+}
+
 function validarEtiqueta_(valor){
   const numero=str_(valor);
   if(!/^\d{1,12}$/.test(numero)||Number(numero)===0)throw Error('Etiqueta deve conter de 1 a 12 dígitos e ser maior que zero.');
@@ -102,6 +118,7 @@ function decimalSAP_(raw,label){
  * A origem SAP continua com seu parser próprio, que aceita formatos de exportação.
  */
 function decimalContagem_(raw,label){
+  if(typeof raw==='string'&&raw.length>30)throw Error(label+' excede o limite de 30 caracteres.');
   if(typeof raw==='number'){
     if(!Number.isFinite(raw)||raw<0)throw Error(label+' inválida. Use somente números e vírgula decimal.');
     return raw; // Compatibilidade com integrações que enviam JSON numérico.
@@ -135,7 +152,7 @@ function requireCounting_(u){if(!['ADMIN','SUPERVISOR','APONTADOR','CONTADOR'].i
 function requireAdmin_(u){if(u.perfil!=='ADMIN')throw Error('Operação permitida somente para administrador.');}
 function writeAudit_(usuario,acao,entidade,ref,detalhes){appendMany_('AUDITORIA',[[uuid_(),iso_(),usuario,acao,entidade,str_(ref),JSON.stringify(detalhes||{})]]);}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(30000);try{return fn();}finally{lock.releaseLock();}}
-function auth_(token){const hash=sha_(str_(token));if(!token||str_(token).length<40)throw Error('Sessão ausente: faça login.');const s=table_('SESSOES').find(x=>x.token_hash===hash&&!x.revogada&&toMillis_(x.expira_em)>Date.now());if(!s)throw Error('Sessão expirada ou inválida. Faça login novamente.');const u=table_('USUARIOS').find(x=>x.usuario===s.usuario&&x.ativo==='SIM');if(!u)throw Error('Usuário desativado.');return {usuario:u.usuario,nome:u.nome,perfil:perfilExibido_(u.perfil)};}
+function auth_(token){const texto=str_(token);if(texto.length<40||texto.length>256)throw Error('Sessão ausente: faça login.');const hash=sha_(texto);const s=table_('SESSOES').find(x=>x.token_hash===hash&&!x.revogada&&toMillis_(x.expira_em)>Date.now());if(!s)throw Error('Sessão expirada ou inválida. Faça login novamente.');const u=table_('USUARIOS').find(x=>x.usuario===s.usuario&&x.ativo==='SIM');if(!u)throw Error('Usuário desativado.');return {usuario:u.usuario,nome:u.nome,perfil:perfilExibido_(u.perfil)};}
 function activeInventory_(){const list=table_('INVENTARIOS').filter(x=>x.status==='ATIVO');if(!list.length)throw Error('Não há inventário ativo.');return list[list.length-1];}
 function sector_(inv,center,depot){return table_('RODADAS').filter(x=>x.inventario_id===inv&&str_(x.centro)===str_(center)&&str_(x.deposito)===str_(depot)).sort((a,b)=>Number(a.numero)-Number(b.numero));}
 /** Resultados de fechamentos revogados são mantidos para auditoria, mas não para cálculo. */
@@ -417,6 +434,8 @@ function ping(){return {ok:true,servico:'Sistema de Inventário',versao:'2.0'};}
 function entrar(d){return withLock_(()=>{
   const user=norm_(d&&d.usuario),pass=str_(d&&d.senha);
   if(!user||!pass)throw Error('Informe usuário e senha.');
+  if(!/^[A-Z0-9._-]{3,40}$/.test(user)||pass.length>128)
+    throw Error('Usuário ou senha inválidos.');
   const cache=CacheService.getScriptCache(),key='fail:'+sha_(user).slice(0,24),fails=Number(cache.get(key)||0);
   if(fails>=5)throw Error('Muitas tentativas. Tente novamente em 15 minutos.');
   const row=table_('USUARIOS').find(x=>x.usuario===user&&x.ativo==='SIM');
@@ -436,7 +455,9 @@ function sair(d){return withLock_(()=>{
 function sessaoAtual(d){return {usuario:auth_(d.token),inventario:activeInventory_().nome};}
 function carregarContexto(d){exigirSemLimpeza_();const u=auth_(d.token),inv=activeInventory_();const rounds=table_('RODADAS').filter(r=>r.inventario_id===inv.inventario_id);const grouping=new Map();for(const r of rounds){const k=r.centro+'|'+r.deposito,prev=grouping.get(k);if(!prev||Number(r.numero)>Number(prev.numero))grouping.set(k,r);}
   return {usuario:u,inventario:{id:inv.inventario_id,nome:'Inventário Geral'},modo:modoOperacao_(),setores:[...grouping.values()].map(r=>({centro:String(r.centro),deposito:String(r.deposito),rodada_id:r.rodada_id,numero:Number(r.numero),status:r.status})).sort((a,b)=>a.centro.localeCompare(b.centro)||a.deposito.localeCompare(b.deposito))};}
-function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),center=str_(d.centro),depot=str_(d.deposito),code=str_(d.codigo);
+function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token);requireCounting_(u);
+  const inv=activeInventory_(),center=limitarFiltro_(d.centro,'Centro',20),
+    depot=limitarFiltro_(d.deposito,'Depósito',20),code=limitarFiltro_(d.codigo,'Código SAP',80);
   const rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];if(!r||r.status!=='ABERTA')throw Error('Não há rodada aberta para o centro/depósito escolhido.');
   const p=inventoryBase_(inv.inventario_id,center,depot).find(x=>str_(x.codigo)===code);if(!p)throw Error('Código não encontrado na base SAP deste centro e depósito.');
   const targets=targetForRound_(r,inventoryBase_(inv.inventario_id,center,depot),resultadosAtivos_());
@@ -481,7 +502,9 @@ function catalogoProdutos(d){
 function filtrarAcompanhamento(d){
   exigirSemLimpeza_();
   const u=auth_(d.token);requireDashboard_(u);
-  const inv=activeInventory_(),f=d.acompanhamento||{},centro=str_(f.centro),deposito=str_(f.deposito);
+  const inv=activeInventory_(),f=d.acompanhamento||{},
+    centro=limitarFiltro_(f.centro,'Centro',20),deposito=limitarFiltro_(f.deposito,'Depósito',20);
+  limitarFiltro_(f.termo,'Busca',160);limitarFiltro_(f.codigo,'Código',80);
   if(!centro){
     if(d.detalhamento_financeiro)throw Error('Selecione um centro para consultar as divergências financeiras.');
     return {...acompanharProdutos_([],[],[],[],f),metricas:{...metricasProdutos_([],[],[]),acuracidade:acuracidadeEstoque_([],[],[],[],f)}};
@@ -524,7 +547,8 @@ function filtrarAcompanhamento(d){
 function sugerirProdutos(d){
   exigirSemLimpeza_();
   const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_();
-  const center=str_(d.centro),depot=str_(d.deposito),term=norm_(d.termo).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const center=limitarFiltro_(d.centro,'Centro',20),depot=limitarFiltro_(d.deposito,'Depósito',20),
+    term=norm_(limitarFiltro_(d.termo,'Busca de materiais',160)).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   if(!center||term.length<2)return {itens:[],limite:12};
   const rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];
   if(!r||r.status!=='ABERTA')return {itens:[],limite:12};
@@ -547,6 +571,7 @@ function sugerirProdutos(d){
 
 function salvarContagem(d){return withLock_(()=>{
   exigirSemLimpeza_();const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),req=str_(d.request_id);if(req.length<12)throw Error('Identificador do lançamento inválido.');
+  if(req.length>128)throw Error('Identificador do lançamento inválido.');
   const registros=table_('CONTAGENS'),old=registros.find(x=>x.request_id===req);
   if(old)return {ok:true,duplicado:true,lancamento_id:old.lancamento_id};
   const center=str_(d.centro),depot=str_(d.deposito),code=str_(d.codigo),rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];
@@ -747,7 +772,7 @@ function movimentarEtiquetas(d){return withLock_(()=>{
   const faixa=faixaEtiquetas_(d.inicio,d.fim),
     origemCentro=str_(d.centro_origem),origemDeposito=str_(d.deposito_origem),
     destinoCentro=str_(d.centro_destino),destinoDeposito=str_(d.deposito_destino),
-    motivo=str_(d.motivo);
+    motivo=textoSeguro_(d.motivo||'','Motivo da movimentação',tipo==='ALOCAR'?0:5,300,true);
   const setores=setoresInventarioEtiquetas_(inv.inventario_id);
   const origem=origemCentro+'|'+origemDeposito,destino=destinoCentro+'|'+destinoDeposito;
   if(tipo==='ALOCAR'||tipo==='TRANSFERIR'){
@@ -1287,8 +1312,7 @@ function encerrarRodada(d){return withLock_(()=>{
 function reabrirRodada(d){return withLock_(()=>{
   exigirSemLimpeza_();
   const u=auth_(d&&d.token);requireSupervisor_(u);
-  const motivo=str_(d&&d.motivo);
-  if(motivo.length<10)throw Error('Informe uma justificativa de pelo menos 10 caracteres para reabrir.');
+  const motivo=textoSeguro_(d&&d.motivo,'Justificativa da reabertura',10,500,true);
   const inv=activeInventory_(),id=str_(d&&d.rodada_id);
   const rodadas=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id);
   const rodada=rodadas.find(x=>str_(x.rodada_id)===id);
@@ -1339,9 +1363,11 @@ function abrirProximaRodada(d){return withLock_(()=>{
 });}
 function listarUsuarios(d){const u=auth_(d.token);requireAdmin_(u);return table_('USUARIOS').map(x=>({usuario:x.usuario,nome:x.nome,perfil:perfilExibido_(x.perfil),ativo:x.ativo}));}
 function cadastrarUsuario(d){return withLock_(()=>{
-  const u=auth_(d.token);requireAdmin_(u);const data=d.usuario||{},username=norm_(data.usuario),name=str_(data.nome),role=norm_(data.perfil),pass=str_(data.senha);
+  const u=auth_(d.token);requireAdmin_(u);const data=d.usuario||{},username=norm_(data.usuario),
+    name=textoSeguro_(data.nome,'Nome',2,120,false),role=norm_(data.perfil),pass=str_(data.senha);
   if(!/^[A-Z0-9._-]{3,40}$/.test(username))throw Error('Usuário: use 3 a 40 caracteres (letras, números, ponto, _ ou -).');
-  if(name.length<2)throw Error('Nome obrigatório.');if(!['APONTADOR','SUPERVISOR','ADMIN','ESPECTADOR'].includes(role))throw Error('Perfil inválido.');if(pass.length<10)throw Error('Senha inicial deve ter ao menos dez caracteres.');
+  if(!['APONTADOR','SUPERVISOR','ADMIN','ESPECTADOR'].includes(role))throw Error('Perfil inválido.');
+  if(pass.length<10||pass.length>128)throw Error('Senha inicial deve ter entre 10 e 128 caracteres.');
   if(table_('USUARIOS').some(x=>x.usuario===username))throw Error('Usuário já cadastrado.');
   const salt=random_();appendMany_('USUARIOS',[[uuid_(),username,name,role,'SIM',salt,passHash_(pass,salt),iso_()]]);
   writeAudit_(u.usuario,'USUARIO_CRIADO','USUARIO',username,{perfil:role});return {ok:true};
