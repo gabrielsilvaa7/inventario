@@ -92,6 +92,12 @@ function limitarFiltro_(valor,rotulo,max){
   if(texto.length>max)throw Error(rotulo+' excede o limite de '+max+' caracteres.');
   return texto;
 }
+function validarFiltros_(f){
+  const limites={codigo:80,centro:20,deposito:20,rua:12,zona:12,
+    posicao:24,palete:12,termo:160};
+  for(const campo of Object.keys(limites))
+    limitarFiltro_((f||{})[campo],campo,limites[campo]);
+}
 
 function validarEtiqueta_(valor){
   const numero=str_(valor);
@@ -475,7 +481,8 @@ function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token);requireC
  */
 function catalogoProdutos(d){
   exigirSemLimpeza_();
-  const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),centro=str_(d.centro),deposito=str_(d.deposito);
+  const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),
+    centro=limitarFiltro_(d.centro,'Centro',20),deposito=limitarFiltro_(d.deposito,'Depósito',20);
   if(!centro)throw Error('Selecione o centro e o depósito antes de pesquisar.');
   const rodadas=sector_(inv.inventario_id,centro,deposito),rodada=rodadas[rodadas.length-1];
   if(!rodada||rodada.status!=='ABERTA')return {rodada_id:rodada?rodada.rodada_id:'',itens:[],unidades_medida:[]};
@@ -1235,6 +1242,7 @@ function exportarLocalizador(d){return withLock_(()=>{
   exigirSemLimpeza_();
   const u=auth_(d.token);requireSupervisor_(u);
   const inv=activeInventory_(),f=d.filtro||{};
+  validarFiltros_(f);
   const base=inventoryBase_(inv.inventario_id);
   const contagens=table_('CONTAGENS').filter(x=>x.inventario_id===inv.inventario_id);
   const rodadas=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id);
@@ -1246,7 +1254,9 @@ function exportarLocalizador(d){return withLock_(()=>{
 });}
 
 /** Dashboard disponível para supervisor, administrador e espectador. Consolidação por endereço da última rodada de cada produto. */
-function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireDashboard_(u);const inv=activeInventory_();const base=inventoryBase_(inv.inventario_id),counts=table_('CONTAGENS').filter(x=>x.inventario_id===inv.inventario_id),rounds=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id),results=resultadosAtivos_().filter(x=>x.inventario_id===inv.inventario_id);
+function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireDashboard_(u);
+  validarFiltros_(d.filtro);validarFiltros_(d.acompanhamento);
+  const inv=activeInventory_();const base=inventoryBase_(inv.inventario_id),counts=table_('CONTAGENS').filter(x=>x.inventario_id===inv.inventario_id),rounds=table_('RODADAS').filter(x=>x.inventario_id===inv.inventario_id),results=resultadosAtivos_().filter(x=>x.inventario_id===inv.inventario_id);
   const latestRound=new Map();
   for(const r of rounds){const k=r.centro+'|'+r.deposito,old=latestRound.get(k);if(!old||Number(r.numero)>Number(old.numero))latestRound.set(k,r);}
   const divergentesPorRodada=new Map(),rodadasPorSetor=new Map();
