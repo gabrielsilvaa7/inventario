@@ -588,7 +588,11 @@ function salvarContagem(d){return withLock_(()=>{
     if(setorConfigurado){
       const numero=Number(etiqueta),atribuida=estadoEtiquetas.atribuicoes.some(x=>
         pertenceAoSetor_(x,center,depot)&&conterEtiquetaEmFaixa_(numero,x));
-      if(!atribuida)throw Error('Etiqueta não disponível para este centro/depósito: fora da distribuição, transferida ou baixada.');
+      const reservadaFora=estadoEtiquetas.atribuicoes.some(x=>
+        conterEtiquetaEmFaixa_(numero,x)&&!pertenceAoSetor_(x,center,depot));
+      const baixada=estadoEtiquetas.danificadas.some(x=>conterEtiquetaEmFaixa_(numero,x));
+      if(reservadaFora||baixada||(setorConfigurado&&!atribuida))
+        throw Error('Etiqueta não disponível para este centro/depósito: fora da distribuição, transferida ou baixada.');
     }
   }
   const existentes=registros;
@@ -673,12 +677,14 @@ function retirarFaixaEtiquetas_(segmentos,faixa,centro,deposito){
 }
 function reconstruirEtiquetas_(movimentos,invId){
   let atribuicoes=[],danificadas=[];
+  const configurados=new Set();
   for(const m of movimentos){
     if(str_(m.inventario_id)!==str_(invId))continue;
     const tipo=str_(m.tipo),r=faixaEtiquetas_(m.inicio,m.fim);
     const origemCentro=str_(m.centro_origem),origemDeposito=str_(m.deposito_origem),
       destinoCentro=str_(m.centro_destino),destinoDeposito=str_(m.deposito_destino);
     if(tipo==='ALOCAR'){
+      configurados.add(destinoCentro+'|'+destinoDeposito);
       if(atribuicoes.some(x=>sobreposicaoEtiquetas_(x,r))||danificadas.some(x=>sobreposicaoEtiquetas_(x,r)))
         throw Error('Existem etiquetas já atribuídas ou baixadas nesta faixa.');
       atribuicoes.push({a:r.a,b:r.b,centro:destinoCentro,deposito:destinoDeposito});
@@ -686,6 +692,8 @@ function reconstruirEtiquetas_(movimentos,invId){
     }
     if(!['TRANSFERIR','RETIRAR','BAIXAR'].includes(tipo))
       throw Error('Movimento de etiqueta inválido na planilha: '+tipo);
+    configurados.add(origemCentro+'|'+origemDeposito);
+    if(tipo==='TRANSFERIR')configurados.add(destinoCentro+'|'+destinoDeposito);
     if(!faixaCobertaEtiquetas_(atribuicoes,r,origemCentro,origemDeposito))
       throw Error('A faixa informada não pertence integralmente ao centro/depósito de origem.');
     atribuicoes=retirarFaixaEtiquetas_(atribuicoes,r,origemCentro,origemDeposito);
@@ -697,7 +705,7 @@ function reconstruirEtiquetas_(movimentos,invId){
       danificadas.push({a:r.a,b:r.b,centro:origemCentro,deposito:origemDeposito});
     }
   }
-  return {atribuicoes,danificadas};
+  return {atribuicoes,danificadas,configurados};
 }
 function etiquetasUsadasSetor_(contagens,invId,centro,deposito){
   const etiquetas=new Set();
@@ -721,7 +729,7 @@ function resumoEtiquetasCalculado_(estado,contagens,invId,centro,deposito){
   }
   const total=totalAtivo+totalBaixado,disponiveis=totalAtivo-usadas;
   return {
-    centro,deposito,configurado:total>0,distribuidas:total,apontadas:usadas,
+    centro,deposito,configurado:estado.configurados.has(centro+'|'+deposito),distribuidas:total,apontadas:usadas,
     baixadas:totalBaixado,disponiveis,fora_da_faixa:foraDaFaixa,
     percentual:total?Math.round(usadas/total*1000)/10:null,
     faixas:faixas.map(x=>({inicio:String(x.a).padStart(6,'0'),fim:String(x.b).padStart(6,'0'),total:x.b-x.a+1})),
