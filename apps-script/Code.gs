@@ -618,7 +618,7 @@ function salvarContagem(d){return withLock_(()=>{
  */
 function normalizarNumeroEtiqueta_(valor){
   const raw=str_(valor);
-  if(!/^\\d{1,12}$/.test(raw)||Number(raw)<1||!Number.isSafeInteger(Number(raw)))
+  if(!/^\d{1,12}$/.test(raw)||Number(raw)<1||!Number.isSafeInteger(Number(raw)))
     throw Error('Etiqueta inválida: informe de 1 a 12 dígitos e um número maior que zero.');
   return raw.padStart(6,'0');
 }
@@ -712,7 +712,7 @@ function etiquetasUsadasSetor_(contagens,invId,centro,deposito){
   for(const c of contagens){
     if(str_(c.inventario_id)!==str_(invId)||str_(c.centro)!==centro||str_(c.deposito)!==deposito)continue;
     const raw=str_(c.etiqueta);
-    if(/^\\d{1,12}$/.test(raw))etiquetas.add(Number(raw));
+    if(/^\d{1,12}$/.test(raw))etiquetas.add(Number(raw));
   }
   return etiquetas;
 }
