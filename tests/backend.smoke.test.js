@@ -856,8 +856,12 @@ assert(adminTags.setores.some(x=>x.centro==='1025'&&x.deposito==='9'));
 assert(adminTags.movimentos.some(x=>x.tipo==='BAIXAR'));
 fail(()=>env.listarControleEtiquetas({token:espectador}),/administrador/);
 // Não pode transferir etiqueta que já foi apontada no mesmo inventário.
-const usado=env.table_('CONTAGENS').find(c=>c.inventario_id===installed.inventario_id&&c.centro==='1025'&&c.deposito==='1');
-assert(usado,'É necessário haver contagem oficial para validar proteção de transferência.');
+const usadosOutrosSetores=new Set(env.table_('CONTAGENS')
+  .filter(c=>c.inventario_id===installed.inventario_id&&(c.centro!=='1025'||c.deposito!=='1'))
+  .map(c=>Number(c.etiqueta)));
+const usado=env.table_('CONTAGENS').find(c=>c.inventario_id===installed.inventario_id
+  &&c.centro==='1025'&&c.deposito==='1'&&!usadosOutrosSetores.has(Number(c.etiqueta)));
+assert(usado,'É necessário haver contagem exclusiva do depósito para validar proteção de transferência.');
 const etiquetaUsada=String(usado.etiqueta).padStart(6,'0');
 env.movimentarEtiquetas(tagPayload('ALOCAR',etiquetaUsada,etiquetaUsada));
 fail(()=>env.movimentarEtiquetas(tagPayload('TRANSFERIR',etiquetaUsada,etiquetaUsada,'1','9')),/já apontada/);
