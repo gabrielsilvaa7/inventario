@@ -578,8 +578,13 @@ function salvarContagem(d){return withLock_(()=>{
   const movimentosEtiquetas=lerMovimentosEtiquetas_();
   if(movimentosEtiquetas.some(m=>str_(m.inventario_id)===str_(inv.inventario_id))){
     const estadoEtiquetas=reconstruirEtiquetas_(movimentosEtiquetas,inv.inventario_id);
-    const setorConfigurado=estadoEtiquetas.atribuicoes.concat(estadoEtiquetas.danificadas)
-      .some(x=>pertenceAoSetor_(x,center,depot));
+    // Uma vez que o setor recebe etiquetas, não volta à entrada livre quando
+    // toda a faixa é retirada/transferida: isso impediria contagens sem alocação.
+    const setorConfigurado=movimentosEtiquetas.some(x=>
+      str_(x.inventario_id)===str_(inv.inventario_id)&&(
+        (str_(x.centro_origem)===center&&str_(x.deposito_origem)===depot)||
+        (str_(x.centro_destino)===center&&str_(x.deposito_destino)===depot)
+      ));
     if(setorConfigurado){
       const numero=Number(etiqueta),atribuida=estadoEtiquetas.atribuicoes.some(x=>
         pertenceAoSetor_(x,center,depot)&&conterEtiquetaEmFaixa_(numero,x));
