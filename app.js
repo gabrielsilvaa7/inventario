@@ -112,7 +112,7 @@ function btnBusy(button,busy,text){
 }
 function bridgeCall(method,payload={},timeout=120000){
   if(!state.ready)return Promise.reject(new Error('Backend ainda não conectado.'));
-  if(typeof method!=='string'||!~method.search(/^[A-Za-z][A-Za-z0-9_]{0,60}$/))
+  if(typeof method!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(method))
     return Promise.reject(new Error('Operação inválida.'));
   const serializado=JSON.stringify(payload);
   if(typeof serializado!=='string'||serializado.length>16000)
