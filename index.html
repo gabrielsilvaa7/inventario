@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#152339">
   <meta name="robots" content="noindex,nofollow">
   <title>Sistema de Inventário | Controle Físico</title>
-  <link rel="stylesheet" href="styles.css?v=quantidade-data-br-1">
+  <link rel="stylesheet" href="styles.css?v=etiquetas-controle-1">
 </head>
 <body>
   <iframe id="scriptBridge" title="Canal protegido do backend" class="bridge" referrerpolicy="no-referrer" aria-hidden="true"></iframe>
@@ -231,7 +231,7 @@
       <section class="page" id="tab-supervisao">
         <div class="center-supervision-heading"><strong>Visualizar centro</strong><div id="supervisionCenterButtons" class="center-segmented" role="group" aria-label="Selecione o centro da Supervisão"></div></div>
         <div class="heading"><div><h2>Supervisão</h2></div></div>
-        <article class="panel"><div class="panel-head"><div><h3>Status por depósito</h3><p class="hint">Clique no resultado para baixar listas e relatórios.</p></div></div><div class="table-wrap"><table class="sector-table"><thead><tr><th>Centro</th><th>Depósito</th><th>Rodada</th><th>Status</th><th>Progresso da contagem</th><th>Faltantes</th><th>Próxima etapa / Resultado</th><th>Ação</th></tr></thead><tbody id="sectorsBody"></tbody></table></div></article>
+        <article class="panel"><div class="panel-head"><div><h3>Status por depósito</h3><p class="hint">Clique no depósito para acompanhar as etiquetas utilizadas. Clique no resultado para baixar listas e relatórios.</p></div></div><div class="table-wrap"><table class="sector-table"><thead><tr><th>Centro</th><th>Depósito</th><th>Rodada</th><th>Status</th><th>Progresso da contagem</th><th>Faltantes</th><th>Próxima etapa / Resultado</th><th>Ação</th></tr></thead><tbody id="sectorsBody"></tbody></table></div></article>
         <article class="panel" id="counterPermissionsPanel">
           <div class="panel-head"><div><h3>Permissões de recontagem</h3><p class="hint">Autorize o mesmo apontador em outra rodada.</p></div><button type="button" id="refreshCounterPermissions" class="btn secondary small">Atualizar lista</button></div>
           <label for="counterPermissionSearch" class="counter-search-label">Buscar apontador</label>
@@ -263,6 +263,53 @@
           <div id="sapSyncStatus" class="operation-status secondary-status" role="status" aria-live="polite" hidden><span class="mini-spinner" aria-hidden="true"></span><span id="sapSyncStatusText">Verificando planilha SAP…</span></div>
           <div id="sapSyncPreview" class="sap-preview" aria-live="polite"></div>
         </article>
+
+        <article class="panel etiquetas-admin-panel" aria-labelledby="tagDistributionTitle">
+          <div class="panel-head">
+            <div><h3 id="tagDistributionTitle">Distribuição e controle de etiquetas</h3>
+              <p class="hint">Distribua faixas de etiquetas por depósito, transfira quantidades entre setores ou dê baixa nas etiquetas inutilizadas.</p>
+            </div>
+            <button type="button" id="tagRefresh" class="btn secondary small">Atualizar saldos</button>
+          </div>
+          <form id="tagMovementForm" class="stack tag-movement-form">
+            <div class="tag-form-grid">
+              <label>Operação
+                <select id="tagAction" required>
+                  <option value="ALOCAR">Distribuir etiquetas</option>
+                  <option value="TRANSFERIR">Transferir entre depósitos</option>
+                  <option value="RETIRAR">Retirar da distribuição</option>
+                  <option value="BAIXAR">Baixar etiquetas danificadas</option>
+                </select>
+              </label>
+              <label id="tagOriginWrap">Centro + depósito de origem
+                <select id="tagOrigin" required></select>
+              </label>
+              <label id="tagDestinationWrap">Centro + depósito de destino
+                <select id="tagDestination" required></select>
+              </label>
+              <label>Etiqueta inicial (X)
+                <input type="text" id="tagStart" inputmode="numeric" maxlength="12" pattern="[0-9]{1,12}" placeholder="002000" autocomplete="off" required>
+              </label>
+              <label>Etiqueta final (Y)
+                <input type="text" id="tagEnd" inputmode="numeric" maxlength="12" pattern="[0-9]{1,12}" placeholder="003500" autocomplete="off" required>
+              </label>
+            </div>
+            <label>Motivo / observação
+              <textarea id="tagReason" rows="2" maxlength="300" placeholder="Ex.: distribuição inicial, transferência de etiquetas disponíveis ou baixa por rasura"></textarea>
+            </label>
+            <p class="hint" id="tagQuantityPreview" aria-live="polite">Faixa inclusiva: a numeração inicial e a final serão contabilizadas.</p>
+            <button type="submit" id="tagSubmit" class="btn primary">Registrar movimentação de etiquetas</button>
+          </form>
+          <div id="tagAdminStatus" class="hint" role="status" aria-live="polite">Carregue os saldos para consultar a distribuição.</div>
+          <h4>Saldo de etiquetas por depósito</h4>
+          <div class="table-wrap"><table class="tag-admin-table"><thead><tr>
+            <th>Centro</th><th>Depósito</th><th>Distribuídas</th><th>Apontadas</th><th>Danificadas</th><th>Disponíveis</th><th>Utilização</th>
+          </tr></thead><tbody id="tagAdminBody"><tr><td colspan="7" class="empty">Aguardando dados…</td></tr></tbody></table></div>
+          <h4>Últimas movimentações</h4>
+          <div class="table-wrap"><table class="tag-history-table"><thead><tr>
+            <th>Data</th><th>Operação</th><th>Origem</th><th>Destino</th><th>Faixa</th><th>Quantidade</th><th>Responsável / motivo</th>
+          </tr></thead><tbody id="tagHistoryBody"><tr><td colspan="7" class="empty">Nenhum movimento registrado.</td></tr></tbody></table></div>
+        </article>
         <h3>Gerenciar usuários</h3>
         <div class="two-col">
           <article class="panel"><h3>Novo usuário</h3><form id="userForm" class="stack"><label>Usuário<input id="newUsername" placeholder="JOAO.SILVA" minlength="3" required></label><label>Nome<input id="newName" required></label><label>Perfil<select id="newRole"><option value="APONTADOR">Apontador</option><option value="SUPERVISOR">Supervisor</option><option value="ADMIN">Administrador</option><option value="ESPECTADOR">Espectador</option></select></label><label>Senha inicial<input id="newPassword" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn primary" type="submit">Cadastrar usuário</button></form></article>
@@ -271,6 +318,42 @@
       </section>
     </div>
   </main>
+
+  <dialog id="tagProgressDialog" class="round-action-dialog tag-progress-dialog" aria-labelledby="tagProgressTitle" aria-describedby="tagProgressDescription">
+    <div class="tag-progress-head">
+      <div>
+        <span class="eyebrow">SUPERVISÃO · CONTROLE DE ETIQUETAS</span>
+        <h2 id="tagProgressTitle">Etiquetas do depósito</h2>
+        <p id="tagProgressDescription" class="hint">Visão da distribuição e utilização das etiquetas.</p>
+      </div>
+      <button type="button" id="tagProgressClose" class="btn secondary">Fechar</button>
+    </div>
+    <div id="tagProgressStatus" class="hint" aria-live="polite">Carregando indicadores…</div>
+    <div id="tagProgressContent" hidden>
+      <div class="tag-progress-number">
+        <strong id="tagProgressPercentage">—</strong>
+        <span>etiquetas apontadas / distribuídas</span>
+      </div>
+      <div class="tag-progress-chart" role="img" id="tagProgressChart" aria-label="Proporção de etiquetas apontadas, disponíveis e danificadas">
+        <span id="tagProgressUsedBar" class="tag-chart-used"></span>
+        <span id="tagProgressDamagedBar" class="tag-chart-damaged"></span>
+        <span id="tagProgressFreeBar" class="tag-chart-free"></span>
+      </div>
+      <div class="tag-progress-legend">
+        <span><i class="tag-key used"></i> Apontadas</span>
+        <span><i class="tag-key damaged"></i> Danificadas</span>
+        <span><i class="tag-key free"></i> Disponíveis</span>
+      </div>
+      <div class="tag-progress-stats">
+        <div><span>Distribuídas</span><strong id="tagProgressTotal">0</strong></div>
+        <div><span>Apontadas</span><strong id="tagProgressUsed">0</strong></div>
+        <div><span>Danificadas</span><strong id="tagProgressDamaged">0</strong></div>
+        <div><span>Disponíveis</span><strong id="tagProgressFree">0</strong></div>
+      </div>
+      <div id="tagProgressWarning" class="hint" hidden></div>
+      <div class="tag-progress-ranges"><h3>Faixas disponíveis</h3><div id="tagProgressRanges"></div></div>
+    </div>
+  </dialog>
   <dialog id="roundActionDialog" class="round-action-dialog" aria-labelledby="roundDialogTitle" aria-describedby="roundDialogText">
     <div class="round-dialog-head"><span class="round-dialog-icon" aria-hidden="true">✓</span><div><span class="eyebrow">CONFIRMAÇÃO DE SUPERVISÃO</span><h2 id="roundDialogTitle">Confirmar operação</h2></div></div>
     <p id="roundDialogText"></p>
@@ -338,6 +421,6 @@
       </div>
     </div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=quantidade-data-br-1"></script>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=etiquetas-controle-1"></script>
 </body>
 </html>
