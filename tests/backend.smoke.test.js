@@ -825,7 +825,7 @@ assert.equal(env.faixaEtiquetas_('002000','003500').total,1501,
 assert.equal(env.normalizarNumeroEtiqueta_('2000'),'002000');
 fail(()=>env.faixaEtiquetas_('003500','002000'),/inicial/);
 fail(()=>env.faixaEtiquetas_('0','000001'),/Etiqueta inválida/);
-const tagPayload=(tipo,ini,fim,orig='1',dest='9',reason='Redistribuição documentada')=>({
+const tagPayload=(tipo,ini,fim,orig='1',dest='1',reason='Redistribuição documentada')=>({
   token,tipo,inicio:ini,fim,motivo:reason,
   centro_origem:'1025',deposito_origem:orig,centro_destino:'1025',deposito_destino:dest
 });
@@ -838,7 +838,7 @@ assert.equal(rTag.distribuidas,0);
 const firstTags=env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'});
 assert.equal(firstTags.configurado,false);
 fail(()=>env.movimentarEtiquetas(tagPayload('ALOCAR','500020','500055')),/atribuídas|baixadas|sobreposição/);
-const transfer=env.movimentarEtiquetas(tagPayload('TRANSFERIR','500020','500030'));
+const transfer=env.movimentarEtiquetas(tagPayload('TRANSFERIR','500020','500030','1','9'));
 assert.equal(transfer.quantidade,11);
 assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'1'}).distribuidas,40);
 assert.equal(env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'9'}).distribuidas,11);
@@ -860,7 +860,7 @@ const usado=env.table_('CONTAGENS').find(c=>c.inventario_id===installed.inventar
 assert(usado,'É necessário haver contagem oficial para validar proteção de transferência.');
 const etiquetaUsada=String(usado.etiqueta).padStart(6,'0');
 env.movimentarEtiquetas(tagPayload('ALOCAR',etiquetaUsada,etiquetaUsada));
-fail(()=>env.movimentarEtiquetas(tagPayload('TRANSFERIR',etiquetaUsada,etiquetaUsada)),/já apontada/);
+fail(()=>env.movimentarEtiquetas(tagPayload('TRANSFERIR',etiquetaUsada,etiquetaUsada,'1','9')),/já apontada/);
 const usadoSum=env.resumoEtiquetasDeposito({token,centro:'1025',deposito:'1'});
 assert(usadoSum.apontadas>=1,'O progresso conta etiquetas efetivamente apontadas.');
 assert(usadoSum.fora_da_faixa>=0);
