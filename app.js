@@ -1254,4 +1254,4 @@ $('exportRound2').addEventListener('click',e=>exportarRecontagem(2,e.currentTarg
 $('exportRound3').addEventListener('click',e=>exportarRecontagem(3,e.currentTarget));
 // Data inicial no fuso local do dispositivo (sem deslocar para o dia UTC seguinte).
 $('countDate').value=formatarDatasBR_(new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10));
-initBridge();
+// A conexão é iniciada por etiquetas.js após carregar os dois módulos.
