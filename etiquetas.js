@@ -172,3 +172,5 @@ $('tagProgressClose').addEventListener('click',tagFecharGrafico_);
 $('tagProgressDialog').addEventListener('close',()=>{tagUI.seq++;});
 $('logoutButton').addEventListener('click',()=>{tagFecharGrafico_();tagFecharConfirmacao_();});
 tagAtualizarCampos_();
+// Inicia a ponte somente depois que os controles adicionais estão instalados.
+initBridge();
