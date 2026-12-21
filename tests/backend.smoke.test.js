@@ -1,57 +1,5 @@
-/** Execute com Node.js 18+: node tests/backend.smoke.test.js
- * Emula APIs básicas do Apps Script para testes de regras, sem conexão com o Drive.
- */
 'use strict';
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const vm=require('node:vm');
-const crypto=require('node:crypto');
-class Sheet {
-  constructor(name='',rows=[]){this.name=name;this.rows=rows.map(r=>r.slice());}
-  setName(n){this.name=n;return this;}
-  getLastRow(){return this.rows.length;}
-  getMaxRows(){return 10000;}
-  insertRowsAfter(){return this;}
-  getSheetName(){return this.name;}
-  getDataRange(){return {getDisplayValues:()=>this.rows.map(r=>r.map(x=>String(x??''))),getValues:()=>this.rows.map(r=>r.slice())};}
-  setFrozenRows(){return this;}
-  getRange(row,col,n=1,m=1){const self=this;return {
-    setValues(values){for(let i=0;i<n;i++){const at=row-1+i;while(self.rows.length<=at)self.rows.push([]);for(let j=0;j<m;j++)self.rows[at][col-1+j]=values[i][j];}return this;},
-    setValue(value){return this.setValues([[value]]);},
-    clearContent(){for(let i=0;i<n;i++){const at=row-1+i;for(let j=0;j<m;j++)if(self.rows[at])self.rows[at][col-1+j]='';}while(self.rows.length>0&&self.rows[self.rows.length-1].every(x=>x===''||x===undefined))self.rows.pop();return this;},
-    getValues(){return Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>self.rows[row-1+i]?.[col-1+j]??''));},
-    setBackground(){return this;},setFontWeight(){return this;},setNumberFormat(){return this;}
-  };}
-}
-class Spreadsheet {
-  constructor(id,name,init=false){this.id=id;this.name=name;this.sheets=init?[]:[new Sheet('Planilha1')];}
-  getSheetByName(n){return this.sheets.find(x=>x.name===n)||null;}
-  getSheets(){return this.sheets;}
-  insertSheet(n){const x=new Sheet(n);this.sheets.push(x);return x;}
-  getId(){return this.id;}
-  getUrl(){return 'https://docs.google.com/spreadsheets/d/'+this.id+'/edit';}
-}
-const header=['CODIGO PRODUTO','DESCRIÇÃO PRODUTO','UNIDADE DE MEDIDA','CENTRO','DEPÓSITO','DESCRIÇÃO DO DEPÓSITO','QUANTIDADE','VALOR','MOEDA','ESTOQUE BLOQUEADO','EM TRANSFERENCIA (CENTRO)','TRANSITO E TE'];
-const source=new Spreadsheet('source-sap','SAP',true);source.sheets.push(new Sheet('Data',[header,
- ['1000','Produto A','UN','1025','1','Livre Utilização','10','100,00','BRL','0','0','0'],
- ['2000','Produto KG','KG','1025','1','Livre Utilização','1,250','20,00','BRL','0','0','0'],
- ['3000','Produto ausente','UN','1025','1','Livre Utilização','1','5,00','BRL','0','0','0'],
- ['1000','Produto A','UN','1025','9','Descasado','2','20,00','BRL','0','0','0']
-]));
-const sheets=new Map([['source-sap',source]]);
-const props=new Map([['SAP_SOURCE_ID','source-sap'],['WEB_ORIGIN','https://empresa.github.io'],['ADMIN_USER','ADMIN'],['ADMIN_PASSWORD','senha-inicial-supersegura']]);
-const cache=new Map();const logs=[];
-const env={
-  console,Date,JSON,Math,Map,Set,String,Number,Array,Error,Object,RegExp,
-  SpreadsheetApp:{openById:id=>{if(!sheets.has(id))throw Error('planilha desconhecida');return sheets.get(id);},create:name=>{const id='db-'+crypto.randomUUID();const sheet=new Spreadsheet(id,name);sheets.set(id,sheet);return sheet;}},
-  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
-  Utilities:{getUuid:()=>crypto.randomUUID(),computeDigest:(_,value)=>Array.from(crypto.createHash('sha256').update(String(value)).digest()).map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:'SHA_256'},Charset:{UTF_8:'UTF_8'}},
-  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
-  CacheService:{getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)})},
-  Logger:{log:x=>logs.push(x)}
-};
-vm.createContext(env);vm.runInContext(fs.readFileSync(require('node:path').resolve(__dirname,'../apps-script/Code.gs'),'utf8'),env);
-function fail(fn,re){assert.throws(fn,re);}
+const {assert,fs,vm,crypto,Sheet,Spreadsheet,header,source,sheets,props,cache,logs,env,fail}=require('./harness');
 const installed=env.instalarProjeto();assert.equal(installed.itens,4);assert.equal(installed.setores,2);
 assert(!props.has('ADMIN_PASSWORD'),'a senha do bootstrap deveria ser removida');
 assert.throws(()=>env.instalarProjeto(),/já instalado/);
@@ -63,7 +11,7 @@ assert.equal(env.textoSeguro_('Maria da Silva','Conferente',2,120,false),'Maria 
 assert.equal(env.textoSeguro_('Etiqueta rasurada — evitar uso','Motivo',5,300,true),
   'Etiqueta rasurada — evitar uso');
 for(const dangerous of ['<script>alert(1)</script>','<img src=x onerror=alert(1)>',
-  '=HYPERLINK("https://evil.example")','+SUM(A1:A2)','@cmd','-1','Nome\\nInjetado']){
+  '=HYPERLINK("https://evil.example")','+SUM(A1:A2)','@cmd','-1','Nome\nInjetado']){
   fail(()=>env.textoSeguro_(dangerous,'Nome',2,120,false),/caracteres não permitidos/);
 }
 fail(()=>env.textoSeguro_('A'.repeat(121),'Nome',2,120,false),/120 caracteres/);
@@ -157,7 +105,8 @@ assert.equal(import1.ok,true);
 assert.equal(env.table_('RODADAS').length,3);
 assert.equal(env.table_('BASE_ESTOQUE').find(x=>x.codigo==='1000'&&x.deposito==='1').quantidade_sap,13);
 assert(env.table_('BASE_ESTOQUE').some(x=>x.codigo==='4000'));
-assert.equal(sheets.get(props.get('DB_SPREADSHEET_ID')).getSheetByName('BASE_ESTOQUE').getLastRow(),5,'snapshot original preservado');
+assert.equal(env.db_().getSheets().filter(s=>s.name.startsWith('BASE')).length,1);
+assert([...sheets.values()].some(s=>s.name==='Backup'&&s.getSheetByName('BASE_ESTOQUE').rows[1][8]===10));
 assert.equal(env.previsualizarAtualizacaoSAP({token}).ha_alteracoes,false);
 sapSheet.rows=originalRows.map(row=>row.slice());
 const previewRetorno=env.previsualizarAtualizacaoSAP({token});
@@ -197,6 +146,7 @@ fail(()=>env.previsualizarAtualizacaoSAP({token:a}),/administrador/);
 fail(()=>env.atualizarBaseSAP({token:a,confirmacao:'ATUALIZAR BASE SAP'}),/administrador/);
 let etiquetaSequencia=0;
 const count=(t,code,qty,location={},depot='1',req,metadata={})=>env.salvarContagem({
+ modo:env.modoOperacao_(),rodada_id:env.table_('RODADAS').filter(x=>String(x.deposito)===depot).at(-1)?.rodada_id,aberta_em:env.table_('RODADAS').filter(x=>String(x.deposito)===depot).at(-1)?.aberta_em,
  token:t,centro:'1025',deposito:depot,codigo:code,quantidade:qty,um:code==='2000'?'KG':'UN',
  rua:location.rua??'',zona:location.zona??'',posicao:location.posicao??'',palete:location.palete??'',
  data_contagem:'2026-10-29',primeiro_conferente:'Maria Silva',segundo_conferente:'Pedro Alves',
@@ -347,12 +297,13 @@ assert.equal(env.normalizarPosicao_('a01001'),'A01001');
 assert.equal(env.normalizarPosicao_('a10028'),'A10028');
 assert.equal(env.normalizarPosicao_('00015'),'00015');
 assert.equal(env.normalizarPosicao_(15),'15');
-const sheetContagens=env.sh_('CONTAGENS');sheetContagens.rows[0]=sheetContagens.rows[0].slice(0,14); // banco antigo
+const sheetContagens=env.sh_('CONTAGENS');const headers=sheetContagens.rows[0];sheetContagens.rows[0]=headers.slice(0,14);
+fail(()=>count(a,'1000',8,l1),/Cabeçalho/);sheetContagens.rows[0]=headers;
 fail(()=>count(a,'1000',8,l1,'1',undefined,{etiqueta:'ABC'}),/Etiqueta/);
 fail(()=>count(a,'1000',8,l1,'1',undefined,{data_contagem:'2026-02-30'}),/Data/);
 fail(()=>count(a,'1000',8,l1,'1',undefined,{primeiro_conferente:'X'}),/Conferente/);
 fail(()=>count(a,'1000',8,l1,'1',undefined,{segundo_conferente:'Maria Silva'}),/distintos/);
-const uuid=crypto.randomUUID();count(a,'1000',8,l1,'1',uuid);assert.equal(count(a,'1000',8,l1,'1',uuid).duplicado,true);
+const uuid=crypto.randomUUID();count(a,'1000',8,l1,'1',uuid);assert.equal(count(a,'1000',8,l1,'1',uuid,{etiqueta:env.table_('CONTAGENS')[0].etiqueta}).duplicado,true);
 assert.equal(env.table_('CONTAGENS')[0].posicao,'A01001');
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.percentual,65.3);
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).metricas.acuracidade.parcial.percentual,80);
@@ -653,6 +604,14 @@ assert.equal(source.getSheetByName('Data').getLastRow(),5,'fonte SAP deveria per
 // Administração de ambiente: testes de todas as rodadas, relatórios e limpeza total.
 const before=env.estadoAmbiente({token});
 assert(before.quantidades.contagens>0 && before.quantidades.resultados>0 && before.quantidades.aprovacoes===0);
+const finalItem=env.listarFinais({token})[0];
+const approve={token,resultado_id:finalItem.resultado_id,motivo:'Conferido com equipe física'};
+fail(()=>env.aprovarFinal({...approve,token:a}),/permissão|supervisor/i);
+fail(()=>env.aprovarFinal({...approve,motivo:'oi'}),/Justificativa/);
+assert(env.aprovarFinal(approve).ok);
+assert(env.aprovarFinal(approve).duplicado);
+assert.equal(env.table_('APROVACOES').length,1);
+fail(()=>env.reabrirRodada({token,rodada_id:third.rodada_id,motivo:'Rodada com aprovação'}),/bloqueada/);
 fail(()=>env.limparDadosTeste({token:a,confirmacao:'APAGAR TESTES'}),/administrador/);
 fail(()=>env.limparDadosTeste({token,confirmacao:'ERRADO'}),/Confirmação/);
 fail(()=>env.iniciarInventarioOficial({token,confirmacao:'INICIAR INVENTARIO OFICIAL'}),/dados ou rodadas de teste/);
@@ -664,8 +623,8 @@ assert(env.table_('RODADAS').every(x=>Number(x.numero)===1&&x.status==='ABERTA')
 assert.equal(env.painel({token,acompanhamento:{centro:'1025',deposito:'1'}}).acompanhamento.conclusao,0);
 assert.equal(env.table_('BASE_ESTOQUE').length,4);
 assert.equal(env.table_('USUARIOS').length,5);
-assert.equal(env.table_('AUDITORIA').length,1);
-assert.equal(env.table_('AUDITORIA')[0].acao,'AMBIENTE_TESTE_LIMPO');
+assert(env.table_('AUDITORIA').length>1);
+assert.equal(env.table_('AUDITORIA').at(-1).acao,'AMBIENTE_TESTE_LIMPO');
 assert.equal(env.painel({token}).resumo.total_lancamentos,0);
 assert.equal(env.painel({token}).progresso_geral.contados,0);
 assert.equal(env.painel({token}).progresso_geral.percentual,0);

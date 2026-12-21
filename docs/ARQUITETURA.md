@@ -30,7 +30,7 @@
 ## Chaves
 
 - Material no inventário: `inventario_id + codigo + centro + deposito`.
-- Posição física por lançamento: `rua + zona + posicao + palete`, cada campo inteiro > 0; para quantidade zero, pode ficar sem endereço.
+- Posição física por lançamento: `rua + zona + posicao + palete`, posição alfanumérica e demais campos inteiros positivos; para quantidade zero, pode ficar sem endereço.
 - Transação: `lancamento_id`, com chave de idempotência `request_id` enviada pelo navegador.
 - Rodada: `rodada_id` e número 1, 2 ou 3, agrupada por `inventario_id + centro + deposito`.
 
@@ -56,4 +56,5 @@ A rodada **não fecha** se faltar ao menos um material-alvo sem lançamento. Sem
 - `LockService.getScriptLock()` serializa escritas críticas.
 - A cada envio, o backend verifica rodada aberta, SKU permitido, usuário autorizado e UUID da requisição, sob o mesmo lock.
 - A implementação utiliza leituras por aba inteira em alguns endpoints. Esse é um **MVP** e deve ser testado em carga. Em cenário de dezenas de contadores e milhares de registros simultâneos, considerar índices/cache, divisão de dados e/ou Postgres (Supabase, Cloud SQL) para garantir latência e disponibilidade.
-- Google Sheets não é transacional: exceções durante um fechamento multi-linha podem deixar um fechamento incompleto. **Não use o banco em produção sem rotina de recuperação, cópia de segurança e testes de falha.**
+- O lote de negócio usa Sheets v4 batchUpdate. O bloqueio abrange apenas um projeto Apps Script. Drive e Script Properties ficam fora do lote. Não permitir um segundo escritor.
+- O marcador OFICIAL_CONFIRMADO em CONFIG e a auditoria entram juntos. A propriedade INVENTARIO_MODO é atualizada após a confirmação. Conferir ambos antes de qualquer retorno de versão.

@@ -45,6 +45,11 @@
       </nav>
 
       <section class="page active" id="tab-contagem">
+        <p id="offline" class="notice" role="alert" hidden>Sem conexão. Mantenha esta aba aberta e guarde a ficha.</p>
+        <div class="notice" id="recovery" hidden>Ficha sem confirmação. Confira a etiqueta antes de continuar.
+          <button class="btn secondary" id="recover">Revisar ficha</button>
+          <button class="btn secondary" id="resolveCount">Resolver com a supervisão</button>
+        </div>
         <div class="heading"><div><div class="eyebrow">CONTAGEM</div><h2>Registrar material</h2><p>Transcreva a ficha de contagem.</p></div></div>
         <div class="two-col">
           <article class="panel">
@@ -71,6 +76,7 @@
                 <label>2º Conferente<input id="secondChecker" type="text" maxlength="120" minlength="2" placeholder="Nome do conferente" autocomplete="off" required></label>
               </div>
               <div class="grid-4">
+                <label>Lote (opcional)<input id="lot" maxlength="40" autocomplete="off"></label>
                 <label>Rua<input id="rua" type="number" min="1" step="1" placeholder="1" inputmode="numeric" max="999999999"></label>
                 <label>Zona<input id="zona" type="number" min="1" step="1" placeholder="1" inputmode="numeric" max="999999999"></label>
                 <label>Posição<input id="posicao" type="text" inputmode="text" maxlength="24" pattern="[A-Za-z0-9]{1,24}" placeholder="Ex.: A01001" autocapitalize="characters" autocomplete="off"></label>
@@ -220,7 +226,7 @@
             <label>Código<input id="filterCode" placeholder="Código SAP" maxlength="80"></label>
             <label>Centro<input id="filterCenter" placeholder="1025" maxlength="20"></label>
             <label>Depósito<input id="filterDepot" placeholder="1" maxlength="20"></label>
-            <label>Rua<input id="filterRua" type="number" min="1" max="999999999"></label>
+                <label>Rua<input id="filterRua" type="number" min="1" max="999999999"></label>
             <label>Zona<input id="filterZona" type="number" min="1" max="999999999"></label>
             <label>Posição<input id="filterPosicao" type="text" maxlength="24" placeholder="Ex.: A01001" autocapitalize="characters"></label>
             <label>Palete<input id="filterPalete" type="number" min="1" max="999999999"></label>
@@ -236,6 +242,12 @@
         <div class="center-supervision-heading"><strong>Visualizar centro</strong><div id="supervisionCenterButtons" class="center-segmented" role="group" aria-label="Selecione o centro da Supervisão"></div></div>
         <div class="heading"><div><h2>Supervisão</h2></div></div>
         <article class="panel"><div class="panel-head"><div><h3>Status por depósito</h3><p class="hint">Clique no depósito para acompanhar as etiquetas utilizadas. Clique no resultado para baixar listas e relatórios.</p></div></div><div class="table-wrap"><table class="sector-table"><thead><tr><th>Centro</th><th>Depósito</th><th>Rodada</th><th>Status</th><th>Progresso da contagem</th><th>Faltantes</th><th>Próxima etapa / Resultado</th><th>Ação</th></tr></thead><tbody id="sectorsBody"></tbody></table></div></article>
+        <article class="panel stack">
+          <h3>Conferência de todos os centros</h3>
+          <button class="btn secondary" id="allCounts">Baixar fichas e pendências</button>
+          <button class="btn secondary" id="review">Consultar divergências finais</button>
+          <div id="finalRows" class="stack" aria-live="polite"></div>
+        </article>
         <article class="panel" id="counterPermissionsPanel">
           <div class="panel-head"><div><h3>Permissões de recontagem</h3><p class="hint">Autorize o mesmo apontador em outra rodada.</p></div><button type="button" id="refreshCounterPermissions" class="btn secondary small">Atualizar lista</button></div>
           <label for="counterPermissionSearch" class="counter-search-label">Buscar apontador</label>
@@ -259,7 +271,7 @@
           <p class="hint admin-safety-hint"><strong>Atenção:</strong> modo OFICIAL é permanente. Limpe os testes antes.</p>
         </article>
         <article class="panel" id="sapSyncPanel">
-          <div class="panel-head"><div><h3>Atualizar Base SAP</h3><p class="hint">Após limpar os testes. Versão anterior preservada.</p></div><span class="tag" id="sapSyncMode">Modo TESTE</span></div>
+          <div class="panel-head"><div><h3>Atualizar Base SAP</h3><p class="hint">Após limpar os testes. Backup externo antes da substituição.</p></div><span class="tag" id="sapSyncMode">Modo TESTE</span></div>
           <div class="sap-sync-actions">
             <button type="button" class="btn secondary" id="sapPreviewButton">Verificar alterações</button>
             <button type="button" class="btn primary" id="sapApplyButton" disabled>Atualizar Base SAP</button>
@@ -438,6 +450,6 @@
       </div>
     </div>
   </dialog>
-  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=seguranca-input-1"></script><script src="etiquetas.js?v=etiquetas-controle-1"></script>
+  <script src="config.js?v=064797992f24bb354608fed0b4d9bf8f44139bea"></script><script src="app.js?v=rodadas-20261220"></script><script src="etiquetas.js?v=etiquetas-controle-1"></script>
 </body>
 </html>

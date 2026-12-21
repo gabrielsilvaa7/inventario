@@ -34,15 +34,25 @@ function sh_(name){
     if(raw){
       let snapshot;try{snapshot=JSON.parse(raw);}catch(e){throw Error('Referência de versão da base SAP inválida.');}
       actual=name==='BASE_ESTOQUE'?snapshot.base:snapshot.rodadas;
-      if(!/^[A-Za-z0-9_]{1,100}$/.test(str_(actual)))throw Error('Aba de versão da base SAP inválida.');
+      if(!/^BASE_SAP_\d{14}_[a-f0-9]{6}$/.test(snapshot.base)||snapshot.rodadas!==snapshot.base.replace(/^BASE_/,'RODADAS_'))throw Error('Aba de versão da base SAP inválida.');
     }
   }
+  if((name==='BASE_ESTOQUE'||name==='RODADAS')&&!prop_('SAP_SNAPSHOT_ATIVO')&&db_().getSheets().some(s=>/^BASE_SAP_/.test(s.getSheetName())))
+    throw Error('Há versões SAP sem referência ativa. Verifique a configuração.');
   const x=db_().getSheetByName(actual);
   if(!x)throw Error('Aba do banco de dados ausente: '+actual);
   return x;
 }
-function table_(name){ const s=sh_(name),last=s.getLastRow(); if(last<2)return []; const head=SCHEMA[name],values=s.getRange(2,1,last-1,head.length).getValues(); return values.filter(row=>row[0]!==''&&row[0]!==null).map(row=>Object.fromEntries(head.map((h,i)=>[h,row[i]]))); }
-function appendMany_(name,rows){ if(!rows.length)return; const sheet=sh_(name),width=SCHEMA[name].length; for(let i=0;i<rows.length;i+=350){const part=rows.slice(i,i+350),start=sheet.getLastRow()+1,needed=start+part.length-1; if(needed>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),Math.max(needed-sheet.getMaxRows(),350)); sheet.getRange(start,1,part.length,width).setValues(part);} }
+function table_(name){ const s=sh_(name),last=s.getLastRow(); if(last<2)return []; const head=SCHEMA[name],values=s.getRange(2,1,last-1,head.length).getValues(); if(['SESSOES','CONFIG','RODADAS'].includes(name)&&values.some(row=>row[0]===''||row[0]==null))throw Error('Linha vazia em '+name+'. Solicite revisão.');
+  return values.filter(row=>row[0]!==''&&row[0]!==null).map(row=>Object.fromEntries(head.map((h,i)=>[h,row[i]]))); }
+function appendMany_(name,rows){ if(!rows.length)return; const sheet=sh_(name),width=SCHEMA[name].length;
+  if(tx_){
+    if(sheet.getRange(1,1,1,width).getValues()[0].join('|')!==SCHEMA[name].join('|'))throw Error('Cabeçalho incorreto em '+name);
+    if(rows.some(r=>r.length!==width))throw Error('Colunas inválidas em '+name);
+    tx_.push({appendCells:{sheetId:sheet.getSheetId(),rows:cells_(rows),fields:'userEnteredValue'}});return;
+  }
+  // Instalação inicial, exclusiva do editor.
+  for(let i=0;i<rows.length;i+=350){const part=rows.slice(i,i+350),start=sheet.getLastRow()+1,needed=start+part.length-1; if(needed>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),Math.max(needed-sheet.getMaxRows(),350)); sheet.getRange(start,1,part.length,width).setValues(part);} }
 function iso_(){return new Date().toISOString();}
 function str_(s){return String(s===null||s===undefined?'':s).trim();}
 function norm_(s){return str_(s).toUpperCase();}
@@ -50,21 +60,6 @@ function normalizeKey_(codigo,centro,deposito){return [str_(codigo),str_(centro)
 function perfilExibido_(perfil){return str_(perfil)==='CONTADOR'?'APONTADOR':str_(perfil);}
 function etiquetaChave_(numero){return str_(numero).replace(/^0+(?=\d)/,'');}
 /** Migração incremental, sem reinstalação, para colunas extras em CONTAGENS. */
-function garantirCamposFicha_(){
-  const sheet=sh_('CONTAGENS'),headers=SCHEMA.CONTAGENS;
-  // Suporta bases antigas que tenham somente 14 colunas físicas.
-  if(typeof sheet.getMaxColumns==='function'&&sheet.getMaxColumns()<headers.length)
-    sheet.insertColumnsAfter(sheet.getMaxColumns(),headers.length-sheet.getMaxColumns());
-  const atuais=sheet.getRange(1,1,1,headers.length).getValues()[0];
-  for(let i=0;i<14;i++)if(str_(atuais[i])!==headers[i])throw Error('Cabeçalhos existentes de CONTAGENS não correspondem ao sistema. Consulte a administração.');
-  let mudou=false;
-  for(let i=14;i<headers.length;i++){
-    const atual=str_(atuais[i]);
-    if(atual&&atual!==headers[i])throw Error('Coluna '+(i+1)+' de CONTAGENS já utilizada. Não sobrescreva os dados.');
-    if(!atual){sheet.getRange(1,i+1).setValue(headers[i]);mudou=true;}
-  }
-  if(mudou)sheet.getRange(2,18,Math.max(1,sheet.getMaxRows()-1),1).setNumberFormat('@');
-}
 function validarDataContagem_(valor){
   const data=str_(valor);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(data))throw Error('Informe a data da contagem no formato dia/mês/ano.');
@@ -158,9 +153,65 @@ function requireDashboard_(u){if(!isSupervisor_(u)&&u.perfil!=='ESPECTADOR')thro
 function requireCounting_(u){if(!['ADMIN','SUPERVISOR','APONTADOR','CONTADOR'].includes(u.perfil))throw Error('Perfil sem permissão para contagem.');}
 function requireAdmin_(u){if(u.perfil!=='ADMIN')throw Error('Operação permitida somente para administrador.');}
 function writeAudit_(usuario,acao,entidade,ref,detalhes){appendMany_('AUDITORIA',[[uuid_(),iso_(),usuario,acao,entidade,str_(ref),JSON.stringify(detalhes||{})]]);}
-function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(30000);try{return fn();}finally{lock.releaseLock();}}
+// Cada operação de negócio envia uma única requisição atômica ao Sheets.
+// Nunca repetir automaticamente uma gravação no servidor após timeout.
+let tx_=null;
+function commit_(){
+  if(!tx_||!tx_.length)return;
+  const requests=tx_;tx_=[];
+  SpreadsheetApp.flush();
+  try { Sheets.Spreadsheets.batchUpdate({requests},prop_('DB_SPREADSHEET_ID')); }
+  catch(e){console.error('Falha no lote Sheets',String(e.message).slice(0,250));throw Error('Gravação não confirmada. Confira a operação antes de repetir.');}
+}
+function withLock_(fn){
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(45000))throw Error('Servidor ocupado. Repita a mesma solicitação.');
+  try {tx_=[];const result=fn();commit_();return result;}
+  finally {tx_=null;lock.releaseLock();}
+}
+function cells_(rows){
+  return rows.map(row=>({values:row.map(v=>{
+    if(v==null||v==='')return {};
+    if(typeof v==='number'&&!Number.isFinite(v))throw Error('Valor numérico inválido.');
+    return {userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:String(v)}};
+  })}));
+}
+function put_(sheet,row,col,rows){
+  tx_.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:row-1,columnIndex:col-1},rows:cells_(rows),fields:'userEnteredValue'}});
+}
+function replaceRows_(name,rows){
+  const s=sh_(name),sheetId=s.getSheetId(),last=s.getLastRow(),width=SCHEMA[name].length;
+  if(s.getRange(1,1,1,width).getValues()[0].join('|')!==SCHEMA[name].join('|'))throw Error('Cabeçalho inesperado em '+name);
+  if(rows.length+1>s.getMaxRows())tx_.push({appendDimension:{sheetId,dimension:'ROWS',length:rows.length+1-s.getMaxRows()}});
+  if(last>1)tx_.push({repeatCell:{range:{sheetId,startRowIndex:1,endRowIndex:last,startColumnIndex:0,endColumnIndex:width},cell:{},fields:'userEnteredValue'}});
+  if(rows.length)put_(s,2,1,rows);
+}
+function verificarInventario_(){
+  const base=sh_('BASE_ESTOQUE').getSheetName(),rodadas=sh_('RODADAS').getSheetName();
+  if(!(base==='BASE_ESTOQUE'&&rodadas==='RODADAS')&&
+     !(/^BASE_SAP_\d{14}_[a-f0-9]{6}$/.test(base)&&rodadas===base.replace(/^BASE_/,'RODADAS_')))throw Error('Par SAP inconsistente.');
+  const ids=new Set(table_('RODADAS').map(r=>str_(r.rodada_id)));
+  for(const n of ['CONTAGENS','RESULTADOS'])if(table_(n).some(r=>!ids.has(str_(r.rodada_id))))throw Error('Rodadas sem vínculo em '+n);
+  const report={base,rodadas,modo:modoOperacao_(),itens:table_('BASE_ESTOQUE').length,quantidades:resumoAmbiente_().quantidades};
+  console.log(JSON.stringify(report));return report;
+}
+function copiarBanco_(){
+  const copy=DriveApp.getFileById(prop_('DB_SPREADSHEET_ID')).makeCopy('Inventário • backup '+iso_());
+  if(copy.getSharingAccess()!==DriveApp.Access.PRIVATE||copy.getEditors().length||copy.getViewers().length)throw Error('Verifique as permissões da cópia no Drive.');
+  const saved=SpreadsheetApp.openById(copy.getId());
+  for(const sheet of db_().getSheets()){
+    const other=saved.getSheetByName(sheet.getSheetName());
+    if(!other||other.getLastRow()!==sheet.getLastRow())throw Error('Backup incompleto. Operação cancelada.');
+  }
+  props_().setProperty('ULTIMO_BACKUP_OK',iso_());return copy.getId();
+}
+function backupInventario_(){return withLock_(()=>copiarBanco_());}
+function agendarBackup_(){
+  if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='backupInventario_'))
+    ScriptApp.newTrigger('backupInventario_').timeBased().everyHours(1).create();
+}
 function auth_(token){const texto=str_(token);if(texto.length<40||texto.length>256)throw Error('Sessão ausente: faça login.');const hash=sha_(texto);const s=table_('SESSOES').find(x=>x.token_hash===hash&&!x.revogada&&toMillis_(x.expira_em)>Date.now());if(!s)throw Error('Sessão expirada ou inválida. Faça login novamente.');const u=table_('USUARIOS').find(x=>x.usuario===s.usuario&&x.ativo==='SIM');if(!u)throw Error('Usuário desativado.');return {usuario:u.usuario,nome:u.nome,perfil:perfilExibido_(u.perfil)};}
-function activeInventory_(){const list=table_('INVENTARIOS').filter(x=>x.status==='ATIVO');if(!list.length)throw Error('Não há inventário ativo.');return list[list.length-1];}
+function activeInventory_(){const list=table_('INVENTARIOS').filter(x=>x.status==='ATIVO');if(!list.length)throw Error('Não há inventário ativo.');if(list.length!==1)throw Error('Mais de um inventário ativo.');return list[0];}
 function sector_(inv,center,depot){return table_('RODADAS').filter(x=>x.inventario_id===inv&&str_(x.centro)===str_(center)&&str_(x.deposito)===str_(depot)).sort((a,b)=>Number(a.numero)-Number(b.numero));}
 /** Resultados de fechamentos revogados são mantidos para auditoria, mas não para cálculo. */
 function resultadosAtivos_(){return table_('RESULTADOS').filter(x=>str_(x.status)!=='REABERTO');}
@@ -189,17 +240,19 @@ function definirPermissaoContador(d){return withLock_(()=>{
   if(!target)throw Error('Apontador não encontrado ou inativo.');
   const key='PERMITIR_RECONTAGEM_USUARIO_'+username,value=permitido?'SIM':'NAO';
   const rows=table_('CONFIG'),i=rows.findIndex(x=>x.chave===key),previous=i>=0?norm_(rows[i].valor):'NAO';
-  if(i>=0)sh_('CONFIG').getRange(i+2,2).setValue(value);else appendMany_('CONFIG',[[key,value]]);
+  if(i>=0)put_(sh_('CONFIG'),i+2,2,[[value]]);else appendMany_('CONFIG',[[key,value]]);
   writeAudit_(u.usuario,'PERMISSAO_RECONTAGEM_USUARIO','USUARIO',username,{anterior:previous,atual:value});
   return {ok:true,usuario:username,permitido};
 });}
 
 function modoOperacao_(){
-  const value=norm_(prop_('INVENTARIO_MODO')||MODO_TESTE);
+  const value=norm_(prop_('INVENTARIO_MODO'));
+  if(value===MODO_OFICIAL||getConfig_('OFICIAL_CONFIRMADO')==='SIM')return MODO_OFICIAL;
   if(![MODO_TESTE,MODO_OFICIAL].includes(value))throw Error('Modo do inventário inválido. Consulte a administração.');
   return value;
 }
 function exigirSemLimpeza_(){
+  if(![MODO_TESTE,MODO_OFICIAL].includes(norm_(prop_('INVENTARIO_MODO'))))throw Error('Modo do inventário inválido. Consulte a administração.');
   if(prop_('LIMPEZA_EM_ANDAMENTO')==='SIM')throw Error('Limpeza de testes pendente. O administrador deve concluí-la antes de continuar.');
 }
 function resumoAmbiente_(){
@@ -220,27 +273,22 @@ function limparDadosTeste(d){return withLock_(()=>{
   if(str_(d.confirmacao)!=='APAGAR TESTES')throw Error('Confirmação inválida. Digite APAGAR TESTES.');
   const inv=activeInventory_(),base=inventoryBase_(inv.inventario_id);
   if(!base.length)throw Error('Não há base SAP disponível para reabrir a rodada inicial.');
+  verificarInventario_();
   const antes=resumoAmbiente_();
   const setores=[...new Set(base.map(x=>str_(x.centro)+'|'+str_(x.deposito)))].sort();
-  props_().setProperty('LIMPEZA_EM_ANDAMENTO','SIM');
-  // Limpa os lançamentos de teste e todas as suas dependências, preservando cabeçalhos.
-  for(const nome of ['CONTAGENS','RESULTADOS','APROVACOES','RODADAS']){
-    const sheet=sh_(nome),last=sheet.getLastRow();
-    if(last>1)sheet.getRange(2,1,last-1,SCHEMA[nome].length).clearContent();
-  }
-  appendMany_('RODADAS',setores.map(item=>{
+  const backup=copiarBanco_();
+  for(const name of ['CONTAGENS','RESULTADOS','APROVACOES'])replaceRows_(name,[]);
+  replaceRows_('RODADAS',setores.map(item=>{
     const divisor=item.indexOf('|'),centro=item.slice(0,divisor),deposito=item.slice(divisor+1);
     return [uuid_(),inv.inventario_id,centro,deposito,1,'ABERTA',iso_(),'',''];
   }));
-  // Eventos gerados nos testes também são descartados; preserva registro do reset atual.
-  const log=sh_('AUDITORIA'),last=log.getLastRow();
-  if(last>1)log.getRange(2,1,last-1,SCHEMA.AUDITORIA.length).clearContent();
   writeAudit_(u.usuario,'AMBIENTE_TESTE_LIMPO','INVENTARIO',inv.inventario_id,
-    {contagens:antes.quantidades.contagens,resultados:antes.quantidades.resultados,
+    {backup,contagens:antes.quantidades.contagens,resultados:antes.quantidades.resultados,
      aprovacoes:antes.quantidades.aprovacoes,rodadas:antes.quantidades.rodadas,
      setores_restaurados:setores.length});
+  commit_();
   props_().deleteProperty('LIMPEZA_EM_ANDAMENTO');
-  return {ok:true,...resumoAmbiente_(),setores_restaurados:setores.length};
+  return {ok:true,modo:MODO_TESTE,limpeza_pendente:false,quantidades:{contagens:0,resultados:0,aprovacoes:0,rodadas:setores.length},rodadas_superiores:false,setores_restaurados:setores.length};
 });}
 /** Transição permanente TESTE -> OFICIAL. Nunca há método inverso. */
 function iniciarInventarioOficial(d){return withLock_(()=>{
@@ -252,11 +300,15 @@ function iniciarInventarioOficial(d){return withLock_(()=>{
   if(resumo.quantidades.contagens||resumo.quantidades.resultados||resumo.quantidades.aprovacoes||resumo.rodadas_superiores)
     throw Error('Há dados ou rodadas de teste. Utilize Limpar registros de teste antes de ativar o modo OFICIAL.');
   if(!resumo.quantidades.rodadas)throw Error('Nenhuma rodada inicial está disponível.');
-  // Marcar OFICIAL antes de gerar o log para priorizar bloqueio irreversível mesmo se a auditoria falhar.
-  props_().setProperty('INVENTARIO_MODO',MODO_OFICIAL);
+  verificarInventario_();
+  const backup=copiarBanco_();
+  appendMany_('CONFIG',[['OFICIAL_CONFIRMADO','SIM']]);
   const inv=activeInventory_();
   writeAudit_(u.usuario,'MODO_OFICIAL_ATIVADO','INVENTARIO',inv.inventario_id,
-    {modo_anterior:MODO_TESTE,modo_novo:MODO_OFICIAL});
+    {backup,modo_anterior:MODO_TESTE,modo_novo:MODO_OFICIAL});
+  commit_();
+  // Mantém compatibilidade com versões antigas. O marcador e a auditoria já estão persistidos.
+  props_().setProperty('INVENTARIO_MODO',MODO_OFICIAL);
   return {ok:true,modo:MODO_OFICIAL};
 });}
 
@@ -393,19 +445,6 @@ function previsualizarAtualizacaoSAP(d){
   return {...preparado.resumo,assinatura:preparado.assinatura,impedimentos,
     pode_atualizar:impedimentos.length===0&&preparado.resumo.ha_alteracoes};
 }
-function gravarSnapshotSAP_(nome,cabecalhos,registros){
-  const db=db_(),sheet=db.insertSheet(nome);
-  sheet.getRange(1,1,1,cabecalhos.length).setValues([cabecalhos]);
-  sheet.setFrozenRows(1);
-  sheet.getRange(1,1,1,cabecalhos.length).setBackground('#edf1f5').setFontWeight('bold');
-  for(let i=0;i<registros.length;i+=350){
-    const part=registros.slice(i,i+350),start=i+2,needed=start+part.length-1;
-    if(needed>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),needed-sheet.getMaxRows());
-    sheet.getRange(start,1,part.length,cabecalhos.length).setValues(part);
-  }
-  if(sheet.getLastRow()!==registros.length+1)throw Error('A nova aba de estoque foi gravada incompletamente.');
-  return sheet;
-}
 function atualizarBaseSAP(d){return withLock_(()=>{
   const u=auth_(d.token);requireAdmin_(u);exigirSemLimpeza_();
   const impedimentos=bloqueiosAtualizacaoSAP_();
@@ -414,31 +453,19 @@ function atualizarBaseSAP(d){return withLock_(()=>{
   const preparado=prepararAtualizacaoSAP_();
   if(!preparado.resumo.ha_alteracoes)throw Error('A base SAP já está atualizada.');
   if(str_(d.assinatura)!==preparado.assinatura)throw Error('A planilha SAP ou a base atual mudou após a prévia. Faça uma nova pré-visualização.');
-  const suf=new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14)+'_'+uuid_().slice(0,6);
-  const nomeBase='BASE_SAP_'+suf,nomeRodadas='RODADAS_SAP_'+suf;
-  const novasRodadas=setoresDaBaseSAP_(preparado.dados.registros,preparado.inv.inventario_id);
-  // As duas abas são preenchidas e verificadas antes da troca da referência ativa.
-  gravarSnapshotSAP_(nomeBase,SCHEMA.BASE_ESTOQUE,preparado.dados.registros);
-  gravarSnapshotSAP_(nomeRodadas,SCHEMA.RODADAS,novasRodadas);
-  const novaVersao={base:nomeBase,rodadas:nomeRodadas,quando:iso_()};
-  const antiga=prop_('SAP_SNAPSHOT_ATIVO');
-  props_().setProperty('SAP_SNAPSHOT_ATIVO',JSON.stringify(novaVersao));
-  try{
-    writeAudit_(u.usuario,'BASE_SAP_ATUALIZADA','INVENTARIO',preparado.inv.inventario_id,
-      {antes:preparado.resumo.anteriores,depois:preparado.resumo.atuais,novos:preparado.resumo.novos,
-       removidos:preparado.resumo.removidos,alterados:preparado.resumo.alterados,
-       setores:novasRodadas.length,origem:prop_('SAP_SOURCE_ID'),versao:nomeBase});
-  }catch(err){
-    if(antiga)props_().setProperty('SAP_SNAPSHOT_ATIVO',antiga);
-    else props_().deleteProperty('SAP_SNAPSHOT_ATIVO');
-    throw Error('Falha ao registrar auditoria; a versão anterior permaneceu ativa: '+err.message);
-  }
-  return {ok:true,...preparado.resumo,versao:nomeBase,quando:novaVersao.quando};
+  const atual=verificarInventario_(),backup=copiarBanco_();
+  const novas=setoresDaBaseSAP_(preparado.dados.registros,preparado.inv.inventario_id);
+  replaceRows_('BASE_ESTOQUE',preparado.dados.registros);
+  replaceRows_('RODADAS',novas);
+  writeAudit_(u.usuario,'BASE_SAP_ATUALIZADA','INVENTARIO',preparado.inv.inventario_id,
+    {...preparado.resumo,setores:novas.length,versao:atual.base,backup,assinatura:preparado.assinatura});
+  return {ok:true,...preparado.resumo,versao:atual.base,quando:iso_()};
 });}
 
 /** Apenas identificação do transporte (não revela informações SAP). */
-function ping(){return {ok:true,servico:'Sistema de Inventário',versao:'2.0'};}
+function ping(){return {ok:true,servico:'Sistema de Inventário',versao:'2.1'};}
 function entrar(d){return withLock_(()=>{
+  modoOperacao_();
   const user=norm_(d&&d.usuario),pass=str_(d&&d.senha);
   if(!user||!pass)throw Error('Informe usuário e senha.');
   if(!/^[A-Z0-9._-]{3,40}$/.test(user)||pass.length>128)
@@ -447,7 +474,7 @@ function entrar(d){return withLock_(()=>{
   if(fails>=5)throw Error('Muitas tentativas. Tente novamente em 15 minutos.');
   const row=table_('USUARIOS').find(x=>x.usuario===user&&x.ativo==='SIM');
   const known=passHash_(pass,row?row.salt:'usuario-desconhecido');
-  if(!row||row.hash!==known){cache.put(key,String(fails+1),900);writeAudit_(user,'LOGIN_FALHA','USUARIO',user,{});throw Error('Usuário ou senha inválidos.');}
+  if(!row||row.hash!==known){cache.put(key,String(fails+1),900);writeAudit_(user,'LOGIN_FALHA','USUARIO',user,{});commit_();throw Error('Usuário ou senha inválidos.');}
   cache.remove(key);
   const token=random_(),expires=new Date(Date.now()+SESSION_HOURS*3600000).toISOString();
   appendMany_('SESSOES',[[sha_(token),user,expires,iso_(),'']]);
@@ -456,7 +483,7 @@ function entrar(d){return withLock_(()=>{
 });}
 function sair(d){return withLock_(()=>{
   const u=auth_(d.token),rows=table_('SESSOES'),idx=rows.findIndex(r=>r.token_hash===sha_(d.token));
-  if(idx>=0)sh_('SESSOES').getRange(idx+2,5).setValue('SIM');
+  if(idx>=0)put_(sh_('SESSOES'),idx+2,5,[['SIM']]);
   writeAudit_(u.usuario,'LOGOUT','SESSAO',u.usuario,{});return {ok:true};
 });}
 function sessaoAtual(d){return {usuario:auth_(d.token),inventario:activeInventory_().nome};}
@@ -466,14 +493,14 @@ function consultarProduto(d){exigirSemLimpeza_();const u=auth_(d.token);requireC
   const inv=activeInventory_(),center=limitarFiltro_(d.centro,'Centro',20),
     depot=limitarFiltro_(d.deposito,'Depósito',20),code=limitarFiltro_(d.codigo,'Código SAP',80);
   const rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];if(!r||r.status!=='ABERTA')throw Error('Não há rodada aberta para o centro/depósito escolhido.');
-  const p=inventoryBase_(inv.inventario_id,center,depot).find(x=>str_(x.codigo)===code);if(!p)throw Error('Código não encontrado na base SAP deste centro e depósito.');
-  const targets=targetForRound_(r,inventoryBase_(inv.inventario_id,center,depot),resultadosAtivos_());
+  const lista=table_('BASE_ESTOQUE'),index=lista.findIndex(x=>x.inventario_id===inv.inventario_id&&str_(x.centro)===center&&str_(x.deposito)===depot&&str_(x.codigo)===code),p=lista[index];if(!p)throw Error('Código não encontrado na base SAP deste centro e depósito.');
+  const targets=targetForRound_(r,[p],resultadosAtivos_());
   if(!targets.some(x=>str_(x.codigo)===code))throw Error('Este material já foi conferido ou não pertence à rodada atual.');
   if(!podeRecontarUsuario_(u.usuario)&&Number(r.numero)>1){
     const olderIds=new Set(rounds.filter(x=>Number(x.numero)<Number(r.numero)).map(x=>x.rodada_id));
     if(table_('CONTAGENS').some(x=>olderIds.has(x.rodada_id)&&str_(x.codigo)===code&&x.usuario===u.usuario))throw Error('Você já contou este material em rodada anterior. Solicite outro apontador.');
   }
-  return {codigo:code,descricao:p.descricao,um:p.um,centro:center,deposito:depot,rodada_id:r.rodada_id,rodada_numero:Number(r.numero)};
+  return {modo:modoOperacao_(),codigo:code,descricao:p.descricao,um:p.um,centro:center,deposito:depot,rodada_id:r.rodada_id,rodada_numero:Number(r.numero),linha:index+2,aberta_em:str_(r.aberta_em),ja_contado:table_('CONTAGENS').some(c=>c.rodada_id===r.rodada_id&&str_(c.codigo)===code)};
 }
 /** Carregamento por centro/depósito e usuário: um acesso em vez de um acesso por tecla.
  * A lista é auxiliar (somente código/descrição/UM), NUNCA substitui consultarProduto/salvarContagem
@@ -578,29 +605,52 @@ function sugerirProdutos(d){
 }
 
 function salvarContagem(d){return withLock_(()=>{
+  if(!d||typeof d!=='object'||Array.isArray(d)||JSON.stringify(d).length>16000)throw Error('Ficha inválida.');
+
   exigirSemLimpeza_();const u=auth_(d.token);requireCounting_(u);const inv=activeInventory_(),req=str_(d.request_id);if(req.length<12)throw Error('Identificador do lançamento inválido.');
-  if(req.length>128)throw Error('Identificador do lançamento inválido.');
+  if(!/^[a-zA-Z0-9_-]{12,128}$/.test(req))throw Error('Identificador do lançamento inválido.');
   const registros=table_('CONTAGENS'),old=registros.find(x=>x.request_id===req);
-  if(old)return {ok:true,duplicado:true,lancamento_id:old.lancamento_id};
+  const campos=['modo','centro','deposito','codigo','rodada_id','aberta_em','quantidade','rua','zona','posicao','palete','um','data_contagem','primeiro_conferente','segundo_conferente','etiqueta','lote'];
+  if(campos.some(k=>d[k]!=null&&!['string','number'].includes(typeof d[k])))throw Error('Campo da ficha inválido.');
+  const assinatura=sha_(JSON.stringify(campos.map(k=>str_(d[k]))));
+  if(old){
+    const log=table_('AUDITORIA').find(x=>x.acao==='CONTAGEM_REGISTRADA'&&x.referencia===old.lancamento_id);
+    if(old.usuario!==u.usuario||old.inventario_id!==inv.inventario_id||!log||JSON.parse(log.detalhes).assinatura!==assinatura)
+      throw Error('Identificador em conflito. Consulte a supervisão.');
+    return {ok:true,duplicado:true,lancamento_id:old.lancamento_id};
+  }
+  if(d.modo!==modoOperacao_())throw Error('Modo alterado. Atualize a página e consulte a supervisão.');
+  const lote=str_(d.lote)?textoSeguro_(d.lote,'Lote',1,40,false):'';
+  const dispositivo=str_(d.dispositivo)?textoSeguro_(d.dispositivo,'Dispositivo',1,100,false):'sem identificação';
   const center=str_(d.centro),depot=str_(d.deposito),code=str_(d.codigo),rounds=sector_(inv.inventario_id,center,depot),r=rounds[rounds.length-1];
   if(!r||r.status!=='ABERTA')throw Error('Rodada encerrada ou inexistente.');
-  if(resultadosAtivos_().some(x=>x.rodada_id===r.rodada_id))throw Error('Esta rodada está em processo de fechamento. Solicite ao supervisor a conclusão.');
-  const base=inventoryBase_(inv.inventario_id,center,depot),p=base.find(x=>str_(x.codigo)===code);
+  if(rounds.filter(x=>x.status==='ABERTA').length!==1)throw Error('Rodadas simultâneas no mesmo depósito. Solicite revisão.');
+  if(!d.rodada_id||str_(d.rodada_id)!==str_(r.rodada_id)||str_(d.aberta_em)!==str_(r.aberta_em))throw Error('Rodada mudou. Atualize e busque o produto novamente.');
+  const resultados=resultadosAtivos_();
+  if(resultados.some(x=>x.rodada_id===r.rodada_id))throw Error('Esta rodada está em processo de fechamento. Solicite ao supervisor a conclusão.');
+  // A linha é só uma pista. Revalidar no servidor todos os componentes da chave.
+  let p;
+  const pos=Number(d.linha),sheet=sh_('BASE_ESTOQUE');
+  if(Number.isSafeInteger(pos)&&pos>=2&&pos<=sheet.getLastRow()){
+    const row=sheet.getRange(pos,1,1,7).getValues()[0];
+    if(row[0]===inv.inventario_id&&str_(row[2])===code&&str_(row[5])===center&&str_(row[6])===depot)p={codigo:code,um:row[4]};
+  }
+  if(!p)p=inventoryBase_(inv.inventario_id,center,depot).find(x=>str_(x.codigo)===code);
   if(!p)throw Error('Produto ausente na base SAP.');
-  if(!targetForRound_(r,base,resultadosAtivos_()).some(x=>str_(x.codigo)===code))throw Error('Produto já conferido; não pode ser contado novamente.');
+  if(!targetForRound_(r,[p],resultados).some(x=>str_(x.codigo)===code))throw Error('Produto já conferido; não pode ser contado novamente.');
   const um=norm_(p.um),umEscolhida=norm_(d.um);
   if(!umEscolhida)throw Error('Selecione a Unidade de Medida do produto.');
   if(!um||umEscolhida!==um)throw Error('Unidade de Medida selecionada não corresponde à base SAP deste produto: '+(um||'não cadastrada')+'.');
   const qty=decimalContagem_(d.quantidade,'Quantidade Contada');
   const precision=['UN','UND','PÇ','PC','PCS','EA','CX','KIT'].includes(um)?0:3;
-  if(Math.abs(qty*Math.pow(10,precision)-Math.round(qty*Math.pow(10,precision)))>0.000001)throw Error('Unidade '+um+' aceita no máximo '+precision+' casa(s) decimal(is).');
+  if((typeof d.quantidade==='string'&&d.quantidade.includes(',')&&d.quantidade.split(',')[1].replace(/0+$/,'').length>precision)||qty>999999999999||!Number.isSafeInteger(Math.round(qty*1000))||Math.abs(qty*Math.pow(10,precision)-Math.round(qty*Math.pow(10,precision)))>0.000001)throw Error('Unidade '+um+' aceita no máximo '+precision+' casa(s) decimal(is).');
   if(qty>0&&['rua','zona','posicao','palete'].some(k=>str_(d[k])===''))throw Error('Informe Rua, Zona, Posição e Palete.');
   // Rua, Zona e Palete permanecem numéricos. Posição é um identificador alfanumérico, não um número.
   const location=['rua','zona','posicao','palete'].map(k=>{
     if(qty===0&&str_(d[k])==='')return '';
     return k==='posicao'?normalizarPosicao_(d[k]):integer_(d[k],k);
   });
-  if(!podeRecontarUsuario_(u.usuario)&&Number(r.numero)>1){const prevIds=new Set(rounds.filter(x=>Number(x.numero)<Number(r.numero)).map(x=>x.rodada_id));if(registros.some(x=>prevIds.has(x.rodada_id)&&x.codigo===code&&x.usuario===u.usuario))throw Error('Outro apontador deve realizar esta rodada.');}
+  if(!podeRecontarUsuario_(u.usuario)&&Number(r.numero)>1){const prevIds=new Set(rounds.filter(x=>Number(x.numero)<Number(r.numero)).map(x=>x.rodada_id));if(registros.some(x=>prevIds.has(x.rodada_id)&&str_(x.codigo)===code&&x.usuario===u.usuario))throw Error('Outro apontador deve realizar esta rodada.');}
   const dataContagem=validarDataContagem_(d.data_contagem),
     primeiroConferente=validarConferente_(d.primeiro_conferente,'1º Conferente'),
     segundoConferente=validarConferente_(d.segundo_conferente,'2º Conferente'),
@@ -637,11 +687,10 @@ function salvarContagem(d){return withLock_(()=>{
     if(str_(lancamento.codigo)!==code)throw Error('Etiqueta já vinculada a outro produto deste centro e depósito.');
     if(str_(lancamento.rodada_id)===str_(r.rodada_id))throw Error('Etiqueta já lançada nesta rodada. Confira a ficha para evitar duplicidade.');
   }
-  garantirCamposFicha_();
   const id=uuid_();appendMany_('CONTAGENS',[[id,req,r.rodada_id,inv.inventario_id,code,center,depot,...location,qty,u.usuario,iso_(),dataContagem,primeiroConferente,segundoConferente,etiqueta]]);
   writeAudit_(u.usuario,'CONTAGEM_REGISTRADA','CONTAGEM',id,{codigo:code,centro:center,deposito:depot,rodada:Number(r.numero),quantidade:qty,
     rua:location[0],zona:location[1],posicao:location[2],palete:location[3],
-    data_contagem:dataContagem,primeiro_conferente:primeiroConferente,segundo_conferente:segundoConferente,etiqueta,um});
+    data_contagem:dataContagem,primeiro_conferente:primeiroConferente,segundo_conferente:segundoConferente,etiqueta,um,lote,dispositivo,assinatura,request_id:req});
   return {ok:true,duplicado:false,lancamento_id:id};
 });}
 
@@ -665,6 +714,7 @@ function faixaEtiquetas_(ini,fim){
 function garantirPlanilhaEtiquetas_(){
   const banco=db_();
   if(banco.getSheetByName('ETIQUETAS_MOVIMENTOS'))return;
+  copiarBanco_();
   const sheet=banco.insertSheet('ETIQUETAS_MOVIMENTOS');
   const colunas=SCHEMA.ETIQUETAS_MOVIMENTOS;
   sheet.getRange(1,1,1,colunas.length).setValues([colunas]);
@@ -816,7 +866,7 @@ function movimentarEtiquetas(d){return withLock_(()=>{
         throw Error('A faixa contém etiqueta já apontada. Transfira, retire ou baixe somente etiquetas não utilizadas.');
     }
   }
-  garantirPlanilhaEtiquetas_();
+  if(!db_().getSheetByName('ETIQUETAS_MOVIMENTOS'))throw Error('Administração deve preparar as etiquetas após backup e autorização.');
   const campos=SCHEMA.ETIQUETAS_MOVIMENTOS.map(c=>evento[c]);
   appendMany_('ETIQUETAS_MOVIMENTOS',[campos]);
   writeAudit_(u.usuario,'ETIQUETAS_'+tipo,'ETIQUETAS',evento.movimento_id,{
@@ -1262,6 +1312,8 @@ function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireDashboard_(
   const divergentesPorRodada=new Map(),rodadasPorSetor=new Map();
   for(const r of results)if(Math.abs(Number(r.diferenca))>0.0000001)divergentesPorRodada.set(str_(r.rodada_id),(divergentesPorRodada.get(str_(r.rodada_id))||0)+1);
   for(const r of rounds){const key=str_(r.centro)+'|'+str_(r.deposito);if(!rodadasPorSetor.has(key))rodadasPorSetor.set(key,[]);rodadasPorSetor.get(key).push(r);}
+  const aprovacoes=new Set(table_('APROVACOES').map(a=>a.resultado_id));
+  const bloqueadas=new Set(results.filter(x=>aprovacoes.has(x.resultado_id)).map(x=>x.rodada_id));
   const sectorData=[];
   for(const round of latestRound.values()){
     const items=base.filter(x=>x.centro===round.centro&&x.deposito===round.deposito),target=targetForRound_(round,items,results),set=new Set(counts.filter(c=>c.rodada_id===round.rodada_id).map(c=>c.codigo));
@@ -1275,7 +1327,7 @@ function painel(d){exigirSemLimpeza_();const u=auth_(d.token);requireDashboard_(
     const finalDisponivel=round.status==='ENCERRADA'&&Boolean(resultadosAtivosDeRodada_(results,round).length)&&(Number(round.numero)===3||divergentesRodada===0);
     sectorData.push({divergentes_na_rodada:divergentesRodada,exportacao_segunda,exportacao_terceira,
       relatorios_rodadas:relatoriosRodadas,relatorio_final_disponivel:finalDisponivel,
-      pode_reabrir:round.status==='ENCERRADA'&&results.some(x=>x.rodada_id===round.rodada_id),
+      pode_reabrir:round.status==='ENCERRADA'&&!bloqueadas.has(round.rodada_id)&&results.some(x=>x.rodada_id===round.rodada_id),
       centro:round.centro,deposito:round.deposito,rodada_id:round.rodada_id,numero:Number(round.numero),status:round.status,
       total_alvo:target.length,produtos_registrados:target.filter(x=>set.has(x.codigo)).length,
       produtos_faltando:target.filter(x=>!set.has(x.codigo)).slice(0,25).map(x=>x.codigo),faltando_total:target.filter(x=>!set.has(x.codigo)).length});
@@ -1310,7 +1362,7 @@ function encerrarRodada(d){return withLock_(()=>{
   for(const row of persisted){if(seen.has(str_(row.codigo)))throw Error('Resultado duplicado no fechamento: revisão manual necessária.');seen.set(str_(row.codigo),row);}
   for(const item of out){const old=seen.get(str_(item[4]));if(old&&(Math.abs(Number(old.quantidade_contada)-Number(item[8]))>0.000001||Math.abs(Number(old.diferenca)-Number(item[9]))>0.000001))throw Error('Quantidade mudou durante fechamento parcial: bloqueado para auditoria.');}
   appendMany_('RESULTADOS',out.filter(item=>!seen.has(str_(item[4]))));
-  const s=sh_('RODADAS'),idx=allRounds.findIndex(x=>x.rodada_id===r.rodada_id);s.getRange(idx+2,6).setValue('ENCERRADA');s.getRange(idx+2,8,1,2).setValues([[now,u.usuario]]);
+  const s=sh_('RODADAS'),idx=allRounds.findIndex(x=>x.rodada_id===r.rodada_id);put_(s,idx+2,6,[['ENCERRADA',r.aberta_em,now,u.usuario]]);
   const divergentes=out.filter(x=>x[10]!=='CONFERIDO').length;
   writeAudit_(u.usuario,'RODADA_ENCERRADA','RODADA',r.rodada_id,{centro:r.centro,deposito:r.deposito,numero:r.numero,materiais:out.length,divergentes});
   return {ok:true,numero:Number(r.numero),materiais:out.length,divergentes};
@@ -1333,6 +1385,7 @@ function reabrirRodada(d){return withLock_(()=>{
   if(seguintes.length)throw Error('Não é possível reabrir: uma rodada posterior já foi iniciada.');
 
   const todos=table_('RESULTADOS').filter(x=>str_(x.rodada_id)===id&&x.inventario_id===inv.inventario_id);
+  if(table_('APROVACOES').some(a=>todos.some(r=>r.resultado_id===a.resultado_id)))throw Error('Rodada com aprovação registrada. Reabertura bloqueada.');
   if(!todos.length)throw Error('Fechamento sem resultados consolidados. Solicite verificação administrativa.');
   // Registra intenção antes da alteração dos resultados. Em uma falha intermediária,
   // a rodada fica REABRINDO e o supervisor poderá repetir a operação para concluir.
@@ -1341,7 +1394,7 @@ function reabrirRodada(d){return withLock_(()=>{
   if(rodada.status==='ENCERRADA'){
     writeAudit_(u.usuario,'REABERTURA_INICIADA','RODADA',id,
       {centro:rodada.centro,deposito:rodada.deposito,numero:Number(rodada.numero),motivo,resultados:todos.length});
-    roundSheet.getRange(index+2,6).setValue('REABRINDO');
+    // Invalidação e reabertura serão confirmadas juntas.
   }
 
   const resultSheet=sh_('RESULTADOS'),last=resultSheet.getLastRow();
@@ -1349,7 +1402,7 @@ function reabrirRodada(d){return withLock_(()=>{
   // Atualiza blocos contíguos em lote; somente resultados da rodada são invalidados.
   let invalidated=0,runStart=-1,runLength=0;
   const flush=()=>{
-    if(runLength){resultSheet.getRange(runStart+2,11,runLength,1).setValues(Array.from({length:runLength},()=>['REABERTO']));runStart=-1;runLength=0;}
+    if(runLength){put_(resultSheet,runStart+2,11,Array.from({length:runLength},()=>['REABERTO']));runStart=-1;runLength=0;}
   };
   for(let i=0;i<values.length;i++){
     const row=values[i],target=str_(row[2])===id&&str_(row[10])!=='REABERTO';
@@ -1359,8 +1412,7 @@ function reabrirRodada(d){return withLock_(()=>{
   // Preserva todos os lançamentos da contagem física e suas localizações.
   writeAudit_(u.usuario,'RODADA_REABERTA','RODADA',id,
     {centro:rodada.centro,deposito:rodada.deposito,numero:Number(rodada.numero),motivo,resultados_anteriores:todos.length,resultados_invalidados_nesta_execucao:invalidated});
-  roundSheet.getRange(index+2,6).setValue('ABERTA');
-  roundSheet.getRange(index+2,8,1,2).setValues([['','']]);
+  put_(roundSheet,index+2,6,[['ABERTA',iso_(),'','']]);
   return {ok:true,numero:Number(rodada.numero),centro:str_(rodada.centro),deposito:str_(rodada.deposito),resultados_anteriores:todos.length,lancamentos_preservados:true};
 });}
 function abrirProximaRodada(d){return withLock_(()=>{
@@ -1396,3 +1448,49 @@ function doGet(e){
   const tpl=HtmlService.createTemplateFromFile('Bridge');tpl.originJson=JSON.stringify(origin);tpl.channelJson=JSON.stringify(channel);
   return tpl.evaluate().setTitle('Sistema de Inventário — Ponte').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
+
+// Conferência por resultado, sem alterar saldo SAP ou apagar divergência.
+function finais_(inv){
+  const reviewed=new Set(table_('APROVACOES').map(a=>a.resultado_id));
+  const closed=new Set(table_('RODADAS').filter(r=>r.inventario_id===inv&&Number(r.numero)===3&&r.status==='ENCERRADA').map(r=>r.rodada_id));
+  return resultadosAtivos_().filter(r=>r.inventario_id===inv&&closed.has(r.rodada_id)&&Number(r.diferenca)!==0)
+    .map(r=>({...r,aprovado:reviewed.has(r.resultado_id)}));
+}
+function listarFinais(d){
+  const u=auth_(d.token);requireSupervisor_(u);exigirSemLimpeza_();
+  return finais_(activeInventory_().inventario_id);
+}
+function aprovarFinal(d){return withLock_(()=>{
+  const u=auth_(d.token);requireSupervisor_(u);exigirSemLimpeza_();
+  const inv=activeInventory_().inventario_id,r=finais_(inv).find(r=>r.resultado_id===d.resultado_id);
+  if(!r)throw Error('Resultado alterado. Atualize a lista.');
+  if(r.aprovado)return {ok:true,duplicado:true};
+  const motivo=textoSeguro_(d.motivo,'Justificativa',10,500,true);
+  if(table_('CONTAGENS').some(c=>c.rodada_id===r.rodada_id&&str_(c.codigo)===str_(r.codigo)&&c.usuario===u.usuario))
+    throw Error('Outro supervisor deve aprovar este resultado.');
+  appendMany_('APROVACOES',[[uuid_(),r.resultado_id,inv,r.codigo,r.centro,r.deposito,r.quantidade_sap,r.quantidade_contada,r.diferenca,motivo,u.usuario,iso_()]]);
+  writeAudit_(u.usuario,'DIVERGENCIA_APROVADA','RESULTADO',r.resultado_id,{motivo,diferenca:r.diferenca});
+  return {ok:true};
+});}
+function exportarConferencia(d){return withLock_(()=>{
+  const u=auth_(d.token);requireSupervisor_(u);exigirSemLimpeza_();
+  const inv=activeInventory_().inventario_id,rounds=table_('RODADAS').filter(r=>r.inventario_id===inv);
+  const byId=new Map(rounds.map(r=>[r.rodada_id,r])),seen=new Set(),rows=[],info=new Map();
+  for(const log of table_('AUDITORIA'))if(log.acao==='CONTAGEM_REGISTRADA'){
+    try{info.set(log.referencia,JSON.parse(log.detalhes));}catch(e){/* histórico legado */}
+  }
+  for(const c of table_('CONTAGENS').filter(c=>c.inventario_id===inv)){
+    const r=byId.get(c.rodada_id),meta=info.get(c.lancamento_id)||{};
+    if(!r)throw Error('Rodada ausente. Solicite revisão.');
+    seen.add(JSON.stringify([r.rodada_id,str_(c.codigo)]));
+    rows.push([c.centro,c.deposito,r.numero,c.codigo,'CONTADO',c.usuario,c.etiqueta,c.quantidade,meta.um||'',meta.lote||'',c.rua,c.zona,c.posicao,c.palete,c.lancamento_id]);
+  }
+  const base=inventoryBase_(inv),results=resultadosAtivos_();
+  for(const r of rounds.filter(r=>r.status==='ABERTA')){
+    const sector=base.filter(b=>str_(b.centro)===str_(r.centro)&&str_(b.deposito)===str_(r.deposito));
+    for(const p of targetForRound_(r,sector,results))if(!seen.has(JSON.stringify([r.rodada_id,str_(p.codigo)])))
+      rows.push([r.centro,r.deposito,r.numero,p.codigo,'PENDENTE','','','',p.um,'','','','','','']);
+  }
+  writeAudit_(u.usuario,'CONFERENCIA_EXPORTADA','INVENTARIO',inv,{linhas:rows.length});
+  return rows;
+});}

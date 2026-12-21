@@ -18,7 +18,7 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
   - Faixas são **inclusivas**: `002000` a `003500` contém **1.501** etiquetas. Para exatamente 1.500 etiquetas, utilize `002000` a `003499`.
   - Um intervalo não pode estar atribuído a dois depósitos; faixas baixadas não podem ser reaproveitadas. Etiquetas já apontadas não podem ser transferidas, retiradas ou baixadas.
   - Para depósitos já configurados, o formulário de contagem aceita somente etiquetas atualmente atribuídas àquele setor. Em depósitos ainda sem distribuição, o comportamento anterior é preservado, mas números reservados para outros setores são bloqueados.
-  - As distribuições são registradas como movimentações auditáveis em uma nova aba `ETIQUETAS_MOVIMENTOS`, criada automaticamente na primeira operação administrativa. A contagem é por etiquetas únicas, mesmo quando existem recontagens.
+  - Distribuição exige a aba ETIQUETAS_MOVIMENTOS já preparada. A interface não altera a estrutura automaticamente.
   - Na Supervisão, clique no **número do depósito** para abrir o gráfico focado, com o fundo escurecido e desfocado, mostrando apontadas, disponíveis e baixadas.
 
 - Acessos por perfil: **Apontador**, **Supervisor**, **Administrador** e **Espectador**. O Espectador acessa somente o Dashboard (indicadores, filtros, acompanhamento e localizador), sem registrar contagens, exportar arquivos ou administrar o inventário.
@@ -33,13 +33,15 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
 
 `index.html`, `styles.css`, `app.js` e `etiquetas.js` compõem a interface; `apps-script/` contém o backend e a ponte de comunicação.
 
-**Implantação:** publique o site no GitHub Pages e configure o projeto Google Apps Script conforme o seu ambiente. Ao atualizar uma instalação existente, implante uma nova versão do Apps Script sem executar novamente `instalarProjeto`.
+## Versão 2.1 • homologação
 
-> Não publique credenciais, identificadores privados de planilhas ou dados reais de estoque no repositório.
+Não publique apenas a interface. A nova versão exige o backend 2.1. Leia docs/IMPLANTACAO.md antes da atualização. Não reinstale em um projeto existente.
 
-**Atualização do backend em instalação existente:** somente substitua o conteúdo de `apps-script/Code.gs` e publique **nova versão da implantação ativa**. As planilhas e seus cabeçalhos não precisam ser alterados, e `instalarProjeto` não deve ser executado novamente.
-
-**Detalhes de Excedentes/Faltas:** a lista não é carregada junto com o Dashboard. O clique no card chama o endpoint já permitido `filtrarAcompanhamento` com `detalhamento_financeiro` e consulta até 40 registros por página. Não há alteração no `Bridge.html`, nas planilhas ou no schema.
+- Reenvio usa a mesma ficha e ID. Uma resposta ambígua mantém uma pendência na mesma aba.
+- A aprovação da divergência final registra uma decisão separada e bloqueia a reabertura da rodada.
+- A atualização SAP substitui o conteúdo das duas abas ativas após backup externo. A auditoria sobrevive à limpeza de testes.
+- Lote é informativo por ficha. Não altera o agrupamento do saldo SAP.
+- Testes locais com dados fictícios em tests/. Os testes não certificam capacidade nem permissões do Google.
 
 ## Validação de segurança e entrada de dados
 
@@ -48,11 +50,3 @@ Aplicação web para registrar e acompanhar o inventário físico de materiais p
 - **Prevenção de injeções:** nomes, conferentes e justificativas são verificados no backend para rejeitar delimitadores HTML, caracteres de controle e prefixos que poderiam gerar fórmulas nas células. A interface continua escapando textos antes de inseri-los em HTML.
 - **Defesa no navegador:** Content Security Policy (CSP) por `meta` restringe JavaScript a arquivos do próprio site, mantém o iframe autorizado do Apps Script e impede carregamento de objetos externos. A ponte também limita requisições a 16 KB e aceita somente métodos definidos.
 - **Limitações:** a CSP fornecida por `meta` não tem todas as proteções que exigem cabeçalhos HTTP (como `frame-ancestors`); para uso corporativo, ainda são recomendados revisão técnica, monitoramento, HTTPS, gestão de acessos e backups. Segurança efetiva não deve depender apenas de `maxlength` ou de proibir colagem.
-
-**Publicação desta atualização:** o GitHub Pages recebe `index.html` e `app.js`; no Apps Script é necessário substituir **`Code.gs` e `Bridge.html`** e publicar **Nova versão** na implantação existente. Não execute `instalarProjeto`.
-
-## Publicação da distribuição de etiquetas
-
-Em uma instalação existente, **não execute `instalarProjeto` e não recrie planilhas**. O GitHub Pages já receberá as alterações do frontend pela branch `main`. No Apps Script, substitua os conteúdos de **`apps-script/Code.gs` e `apps-script/Bridge.html`**, salve e publique uma **nova versão da implantação ativa**. A nova aba `ETIQUETAS_MOVIMENTOS` será criada pela primeira movimentação do Administrador.
-
-As movimentações permanecem registradas mesmo quando as contagens do modo TESTE são limpas. Para corrigir a distribuição, use transferência ou retirada, nunca exclua linhas manualmente. As baixas são definitivas; seu histórico não pode ser alterado pelo sistema.

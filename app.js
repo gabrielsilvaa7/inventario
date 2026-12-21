@@ -131,10 +131,11 @@ window.addEventListener('message',event=>{
   }
   if(!state.ready||event.source!==state.bridgeWindow||event.origin!==state.bridgeOrigin||data.type!=='response')return;
   const item=state.pending.get(data.id);if(!item)return;clearTimeout(item.timeoutId);state.pending.delete(data.id);
-  data.ok?item.resolve(data.result):item.reject(new Error(data.error||'Erro desconhecido do servidor.'));
+  if(data.ok)item.resolve(data.result);
+  else item.reject(Object.assign(Error(data.error||'Erro desconhecido do servidor.'),{code:data.code}));
 });
 async function startSession(){try{
-  await bridgeCall('ping');
+  if((await bridgeCall('ping')).versao!=='2.1')throw Error('Atualização pendente. Solicite a API 2.1 à administração.');
   if(state.token){try{const s=await api('sessaoAtual');state.usuario=s.usuario;await enterApp();return;}catch{sessionStorage.removeItem('inventario_session');state.token='';}}
   show('loginPage');
 }catch(error){$('connectingMessage').textContent='Erro na comunicação com Apps Script: '+error.message;show('connecting');}}
@@ -150,6 +151,7 @@ async function enterApp(){
   const tab=canAccessTab(state.tab)?state.tab:(canCount()?'contagem':'painel');
   switchTab(tab,false);
   show('appPage');await refreshContext();
+  if(canCount())restoreDraft_();
   // Dashboard volumoso é carregado somente quando solicitado; login/contagem ficam mais rápidos.
   if(state.usuario.perfil==='ADMIN')await Promise.all([refreshUsers(),refreshEnvironment(),carregarControleEtiquetas_()]);
   if((state.tab==='painel'||state.tab==='supervisao')&&canViewDashboard())await refreshDashboard();
@@ -255,7 +257,7 @@ async function visualizarBaseSAP(){
 async function aplicarBaseSAP(){
   if(state.usuario?.perfil!=='ADMIN'||state.sapBusy||!state.sapPreview?.pode_atualizar)return;
   const previa=state.sapPreview;
-  if(!confirm('Atualizar o estoque de referência? Produtos, quantidades e depósitos serão substituídos pelos dados atuais da planilha SAP. A versão anterior ficará preservada.'))return;
+  if(!confirm('Atualizar o estoque de referência? Produtos, quantidades e depósitos serão substituídos pelos dados atuais da planilha SAP. O sistema fará uma cópia externa no Drive.'))return;
   const confirmacao=prompt('Para confirmar a sincronização, digite exatamente: ATUALIZAR BASE SAP');
   if(confirmacao===null)return;
   if(confirmacao!=='ATUALIZAR BASE SAP'){toast('Confirmação incorreta. A base não foi alterada.','error');return;}
@@ -267,7 +269,7 @@ async function aplicarBaseSAP(){
     state.sapPreview=null;
     state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.dashboard=null;
     resetProduct();$('productCode').value='';hideSuggestions();
-    $('sapSyncPreview').innerHTML='<div class="notice">Atualização concluída. '+num(r.atuais)+' SKUs ativos, '+num(r.novos)+' novos, '+num(r.alterados)+' alterados e '+num(r.removidos)+' removidos. A versão anterior foi preservada.</div>';
+    $('sapSyncPreview').innerHTML='<div class="notice">Atualização concluída. '+num(r.atuais)+' SKUs ativos, '+num(r.novos)+' novos, '+num(r.alterados)+' alterados e '+num(r.removidos)+' removidos. Backup externo criado no Drive.</div>';
     toast('Base SAP sincronizada. Atualize as páginas de outros usuários para carregar o novo estoque.','success');
     await refreshContext();await refreshEnvironment();
   }catch(err){state.sapPreview=null;toast('Sincronização não concluída: '+err.message,'error');$('sapSyncPreview').innerHTML='<div class="sap-sync-warning">'+safe(err.message)+' Faça uma nova prévia antes de tentar novamente.</div>';}
@@ -495,8 +497,12 @@ function paintFollowup(data){
 
 async function searchProduct(event){event.preventDefault();hideSuggestions();const button=$('searchForm').querySelector('button');btnBusy(button,true,'Buscando...');resetProduct();try{
   const scope=currentSector();const codigo=$('productCode').value.trim();if(!codigo)throw Error('Informe o código do produto.');
-  const product=await api('consultarProduto',{...scope,codigo});state.product=product;
+  const product=await api('consultarProduto',{...scope,codigo});
+  if(product.modo!==state.context.modo)throw Error('Modo alterado. Atualize a página.');
+  if(codigo!==$('productCode').value.trim()||scope.centro+'|'+scope.deposito!==$('sectorSelect').value)return;
+  state.product=product;
   $('productInfo').className='product-card';$('productInfo').innerHTML=`<strong>${safe(product.descricao)}</strong><div class="meta">${safe(product.codigo)} · C ${safe(product.centro)} / D ${safe(product.deposito)} · ${safe(product.um)}</div><span class="pill">Rodada ${safe(product.rodada_numero)}</span>`;
+  if(product.ja_contado)$('productInfo').append(' Já contado nesta rodada. Confira se é outra ficha.');
   renderUnidadesMedida(product.um);$('saveCount').disabled=false;$('quantity').focus();
 }catch(err){toast(err.message,'error');}finally{btnBusy(button,false);}}
 /** A gravação acontece exclusivamente após a confirmação da ficha exibida no modal. */
@@ -506,7 +512,8 @@ function lerDadosContagem(){
   const sector=currentSector(),produto=state.product;
   if(sector.centro!==produto.centro||sector.deposito!==produto.deposito)
     throw Error('O setor mudou. Busque o produto novamente.');
-  const d={...sector,codigo:produto.codigo,
+  const d={...sector,modo:state.context.modo,codigo:produto.codigo,rodada_id:produto.rodada_id,aberta_em:produto.aberta_em,linha:produto.linha,
+    lote:$('lot').value.trim(),dispositivo:station_(),
     rua:$('rua').value.trim(),zona:$('zona').value.trim(),
     posicao:$('posicao').value.trim().toUpperCase(),palete:$('palete').value.trim(),
     quantidade:$('quantity').value.trim(),um:$('countUm').value,
@@ -543,7 +550,8 @@ function saveCount(event){
   event.preventDefault();
   if(countDialogBusy||$('countConfirmDialog').open)return;
   try{
-    pendingCount=lerDadosContagem();
+    if(sessionStorage.getItem(storageKey_('envio'))&&!recovering_)throw Error('Revise a ficha pendente primeiro.');
+    pendingCount=recovering_||lerDadosContagem();
     const d=pendingCount.data,p=pendingCount.product;
     if(!state.requestId)state.requestId=random();
     $('posicao').value=d.posicao;
@@ -552,7 +560,7 @@ function saveCount(event){
       ['Data da contagem',formatarDatasBR_(d.data_contagem)],
       ['1º Conferente',d.primeiro_conferente],['2º Conferente',d.segundo_conferente],
       ['Produto',p.codigo+' — '+p.descricao],['Centro / Depósito',d.centro+' / '+d.deposito],
-      ['Rodada',String(p.rodada_numero)+'ª'],['Rua',d.rua||'—'],['Zona',d.zona||'—'],
+      ['Lote',d.lote||'—'],['Rodada',String(p.rodada_numero)+'ª'],['Rua',d.rua||'—'],['Zona',d.zona||'—'],
       ['Posição',d.posicao||'—'],['Palete',d.palete||'—'],
       ['Unidade de Medida',d.um],['Quantidade física',num(Number(d.quantidade.replace(',','.')))+' '+d.um]
     ];
@@ -577,7 +585,14 @@ async function confirmarContagem(){
   status.hidden=false;$('countConfirmStatusText').textContent='Registrando contagem…';
   try{
     // O request_id permanece estável caso uma falha de rede exija repetir a confirmação.
-    const saved=await api('salvarContagem',{...d,request_id:state.requestId},180000);
+    const envio={...pendingCount,id:state.requestId};
+    sessionStorage.setItem(storageKey_('envio'),JSON.stringify(envio));
+    lockDraft_(true);
+    const saved=await sendCount_({...d,request_id:envio.id});
+    if(!saved?.ok||!saved.lancamento_id)throw Error('Recibo ausente. Revise a ficha.');
+    lockDraft_(false);clearDraft_();
+    $('lot').value='';
+    if(state.product&&!state.product.ja_contado){state.product.ja_contado=true;$('productInfo').append(' Já contado nesta rodada. Confira se é outra ficha.');}
     $('lastSaved').hidden=false;
     $('lastSaved').textContent=(saved.duplicado?'Ficha já registrada.':'Ficha registrada!')
       +' Etiqueta '+d.etiqueta+' · Produto '+d.codigo+' · '+num(Number(d.quantidade.replace(',','.')))+' '+d.um
@@ -587,7 +602,12 @@ async function confirmarContagem(){
     $('quantity').value='';quantidadeAceita_='';$('countTag').value='';$('countTag').focus();
     toast(saved.duplicado?'Contagem anteriormente registrada. Nenhum lançamento duplicado.':'Ficha registrada e auditada com sucesso!','success');
   }catch(err){
-    $('countConfirmStatusText').textContent='Falha no registro. Verifique o erro.';
+    if(err.refused){sessionStorage.removeItem(storageKey_('envio'));lockDraft_(false);}
+    $('countConfirmStatusText').textContent=err.message;
+    if(/Sessão (expirada|ausente)/i.test(err.message)){
+      sessionStorage.removeItem('inventario_session');
+      alert('Entre novamente nesta aba para recuperar a ficha.');location.reload();
+    }
     toast('Contagem não confirmada: '+err.message,'error');
   }finally{
     countDialogBusy=false;btnBusy(button,false);$('countConfirmCancel').disabled=false;
@@ -1205,7 +1225,14 @@ async function changeCounterPermission(event){
   }catch(err){checkbox.checked=!permitido;toast('Permissão: '+err.message,'error');}
   finally{checkbox.disabled=false;row?.classList.remove('permission-saving');}
 }
-async function logout(){closeFinanceDetails();try{await api('sair');}catch{}state.token='';state.usuario=null;state.product=null;state.catalogCache.clear();state.catalogPending.clear();state.catalogSignature='';state.unidadesMedida=[];renderUnidadesMedida();state.dashboard=null;state.tab='contagem';sessionStorage.removeItem('inventario_session');show('loginPage');$('loginForm').reset();}
+async function logout(){
+  if(countDialogBusy)return;
+  if(canCount()&&sessionStorage.getItem(storageKey_('envio'))){toast('Resolva a ficha pendente antes de sair.','error');return;}
+  if(canCount()&&sessionStorage.getItem(storageKey_('rascunho'))&&!confirm('A ficha não foi enviada. Guardou o papel e deseja sair sem o rascunho?'))return;
+  clearDraft_();sessionStorage.removeItem('inventario_session');show('loginPage');
+  try{await api('sair',{},8000);}catch{alert('Saída local. Avise o supervisor para conferir a sessão no servidor.');}
+  finally{location.reload();}
+}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('loginButton');btnBusy(button,true,'Autenticando...');try{
   const dados=validarLoginDigitado_();
   const res=await bridgeCall('entrar',dados);state.token=res.token;state.usuario=res.usuario;
@@ -1312,3 +1339,90 @@ $('exportRound3').addEventListener('click',e=>exportarRecontagem(3,e.currentTarg
 // Data inicial no fuso local do dispositivo (sem deslocar para o dia UTC seguinte).
 $('countDate').value=formatarDatasBR_(new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10));
 // A conexão é iniciada por etiquetas.js após carregar os dois módulos.
+
+// Uma ficha por aba, sem token no rascunho. Reenvio só com a mesma chave e conteúdo.
+let recovering_=null;
+const draftFields_=['sectorSelect','productCode','countTag','countDate','firstChecker','secondChecker','rua','zona','posicao','palete','quantity','lot','countUm'];
+function storageKey_(tipo){return ['inventario',tipo,state.usuario.usuario,state.context.inventario.id].join(':');}
+function station_(){
+  if(!sessionStorage.getItem('posto'))sessionStorage.setItem('posto',random());
+  return sessionStorage.getItem('posto');
+}
+function clearDraft_(){for(const k of ['envio','rascunho'])sessionStorage.removeItem(storageKey_(k));}
+function lockDraft_(busy){
+  $('recovery').hidden=!busy;
+  for(const id of ['searchForm','countForm'])$(id).inert=busy;
+}
+function saveDraft_(){
+  if(!state.context||!canCount()||!$('recovery').hidden)return;
+  try{sessionStorage.setItem(storageKey_('rascunho'),JSON.stringify(Object.fromEntries(draftFields_.map(id=>[id,$(id).value]))));}
+  catch{toast('Não foi possível guardar o rascunho. Preserve a ficha em papel.','error');}
+}
+function restoreDraft_(){
+  const draft=JSON.parse(sessionStorage.getItem(storageKey_('rascunho'))||'null');
+  if(draft){
+    for(const id of draftFields_)$(id).value=draft[id]||'';
+    quantidadeAceita_=$('quantity').value;
+    $('productInfo').textContent='Rascunho recuperado. Confira o setor e busque o produto novamente.';
+  }
+  lockDraft_(!!sessionStorage.getItem(storageKey_('envio')));
+}
+for(const id of ['countForm','searchForm'])for(const event of ['input','change'])$(id).addEventListener(event,saveDraft_);
+$('recover').onclick=()=>{
+  recovering_=JSON.parse(sessionStorage.getItem(storageKey_('envio')));
+  if(!recovering_)return;
+  state.requestId=recovering_.id;
+  try{saveCount({preventDefault(){}});}finally{recovering_=null;}
+};
+$('resolveCount').onclick=()=>{
+  if(!confirm('O supervisor conferiu a etiqueta no relatório e guardou o papel? Liberar a edição local não cancela um envio já feito.'))return;
+  sessionStorage.removeItem(storageKey_('envio'));lockDraft_(false);state.requestId=null;
+  resetProduct();$('productCode').focus();
+};
+function updateConnection_(){$('offline').hidden=navigator.onLine;}
+for(const type of ['online','offline'])window.addEventListener(type,updateConnection_);
+updateConnection_();
+async function sendCount_(payload){
+  let uncertain=false;
+  for(let n=0;n<3;n++){
+    if(!navigator.onLine)throw Error('Sem conexão. Guarde a ficha e repita quando voltar.');
+    try{return await api('salvarContagem',payload,90000);}
+    catch(e){
+      const transient=e.code==='TEMPORARIO'||/demorou|ocupado|não confirmada|quota|temporar|conectado/i.test(e.message);
+      if(!transient){e.refused=!uncertain&&e.code==='VALIDACAO';throw e;}
+      uncertain=true;
+      if(n===2)throw e;
+      $('countConfirmStatusText').textContent='Sem recibo. Repetindo a mesma ficha…';
+      await new Promise(resolve=>setTimeout(resolve,1500*2**n+Math.random()*1500));
+    }
+  }
+}
+$('allCounts').onclick=async()=>{
+  try{
+    const rows=await api('exportarConferencia',{},180000);
+    salvarCsvSeguro_('Conferencia.csv',['Centro','Depósito','Rodada','Código','Estado','Apontador','Etiqueta','Quantidade','UM','Lote','Rua','Zona','Posição','Palete','ID'],rows.map(r=>r.map((x,i)=>i===7?String(x).replace('.',','):x)));
+  }catch(e){toast(e.message,'error');}
+};
+$('review').onclick=async()=>{
+  const box=$('finalRows');box.textContent='Consultando…';
+  try{
+    const rows=await api('listarFinais');
+    box.textContent=rows.length?'':'Nenhuma divergência final.';
+    for(const r of rows){
+      const line=document.createElement('div');
+      line.textContent='Centro '+r.centro+' · Depósito '+(r.deposito||'—')+' · '+r.codigo+' · SAP '+num(r.quantidade_sap)+' · Contado '+num(r.quantidade_contada)+' · Diferença '+num(r.diferenca)+' ';
+      if(r.aprovado)line.append('Aprovada');
+      else{
+        const b=document.createElement('button');b.className='btn secondary';b.textContent='Aprovar divergência';
+        b.onclick=async()=>{
+          const motivo=prompt('Justifique a aprovação (10 a 500 caracteres). A rodada ficará bloqueada para reabertura. Não altera o SAP.');
+          if(!motivo)return;
+          b.disabled=true;
+          try{await api('aprovarFinal',{resultado_id:r.resultado_id,motivo});await $('review').onclick();}
+          catch(e){toast(e.message,'error');b.disabled=false;}
+        };line.append(b);
+      }
+      box.append(line);
+    }
+  }catch(e){box.textContent=e.message;}
+};

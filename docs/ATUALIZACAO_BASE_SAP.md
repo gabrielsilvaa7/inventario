@@ -28,13 +28,5 @@ A aba **Administração** oferece dois botões: **Verificar alterações** e **A
 - As quantidades do estoque bloqueado, transferência e trânsito continuam preservadas em colunas distintas, sem alteração automática da regra contábil.
 - Transferências entre depósitos são identificadas como saída da chave Código+Centro+Depósito anterior e entrada na nova.
 - Não sincroniza automaticamente a cada edição da planilha SAP. É necessário clicar nos botões administrativos.
-- A cada importação, duas abas novas são gravadas e verificadas. Somente após a conclusão de ambas a propriedade privada `SAP_SNAPSHOT_ATIVO` aponta para elas.
-- A aba `BASE_ESTOQUE` original e outras versões anteriores permanecem como histórico; **a base ativa após uma sincronização é a aba `BASE_SAP_<versão>`**. A rodada ativa correspondente é `RODADAS_SAP_<versão>`.
-- A mudança fica registrada na aba `AUDITORIA`. Não altere nem exclua manualmente `SAP_SNAPSHOT_ATIVO`.
-- Se ocorrer um erro antes de confirmar a nova versão, a referência à base anterior permanece ativa. Uma aba intermediária eventualmente criada pode ser preservada para diagnóstico, mas não é usada pelo aplicativo.
-- Inventário oficial requer data de corte SAP, congelamento/reconciliação de movimentações e validação pela TI.
 
-## Instalação no projeto Apps Script já existente
-Atualize **ambos** os arquivos `apps-script/Code.gs` e `apps-script/Bridge.html` no projeto Apps Script existente. Salve e utilize **Implantar → Gerenciar implantações → Editar → Nova versão → Implantar**. Mantenha o URL `/exec` da implantação quando possível.
-
-**Não execute `instalarProjeto` outra vez. Não exclua as abas de base existentes.**
+A atualização 2.1 faz cópia privada no Drive e regrava somente os dados das abas ativas em lote com a auditoria. Não muda SAP_SNAPSHOT_ATIVO e não cria abas por versão. Não alterar manualmente esse ponteiro. Consultar IMPLANTACAO.md para implantação e restauração.

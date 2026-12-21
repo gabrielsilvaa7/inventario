@@ -8,7 +8,7 @@
 const ALLOWED_ORIGIN = <?!= originJson ?>;
 const CHANNEL = <?!= channelJson ?>;
 const METHODS = new Set([
-  'ping','entrar','sair','sessaoAtual','carregarContexto','consultarProduto','sugerirProdutos',
+  'listarFinais','aprovarFinal','exportarConferencia','ping','entrar','sair','sessaoAtual','carregarContexto','consultarProduto','sugerirProdutos',
   'catalogoProdutos','filtrarAcompanhamento',
   'salvarContagem','painel','encerrarRodada','reabrirRodada','abrirProximaRodada',
   'listarUsuarios','cadastrarUsuario','atualizarConfiguracao',
@@ -34,7 +34,12 @@ window.addEventListener('message',event=>{
   try{
     google.script.run
       .withSuccessHandler(result=>reply({type:'response',id:msg.id,ok:true,result}))
-      .withFailureHandler(error=>reply({type:'response',id:msg.id,ok:false,error:error&&error.message?error.message:String(error)}))
+      .withFailureHandler(error=>{
+        const message=String(error?.message||'Erro de comunicação.');
+        const temp=/ocupado|não confirmada|quota|temporar|time.?out|too many/i.test(message);
+        const valid=/Etiqueta|conferente|Quantidade|Unidade|Rodada mudou|Produto ausente|Posição|Data da contagem/i.test(message);
+        reply({type:'response',id:msg.id,ok:false,code:temp?'TEMPORARIO':valid?'VALIDACAO':'ERRO',error:message.slice(0,350)});
+      })
       [msg.method](payload);
   }catch(err){reply({type:'response',id:msg.id,ok:false,error:err.message});}
 });
